@@ -12,46 +12,66 @@ app.get('/', (c) => {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=no, viewport-fit=cover">
   <title>Finance Vault</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23d4a843'/%3E%3Ctext x='32' y='46' text-anchor='middle' font-family='serif' font-weight='bold' font-size='42' fill='white'%3E₹%3C/text%3E%3C/svg%3E">
+  <meta name="description" content="Personal Finance Tracker — Track accounts, loans, investments & more">
+  <meta name="theme-color" content="#d4a843">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Finance Vault">
+
+  <!-- PWA Manifest -->
+  <link rel="manifest" href="/static/manifest.json">
+
+  <!-- Apple Touch Icons -->
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="/static/icon-512.png">
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+  <!-- App Styles -->
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <div class="app-shell">
 
-  <!-- HEADER -->
+  <!-- ══ HEADER ══ -->
   <header>
     <div class="logo-area">
       <div class="logo-icon">₹</div>
       <div>
-        <span class="logo-text">Finance</span>
-        <span class="logo-sub">VAULT</span>
+        <span class="logo-text">Finance Vault</span>
+        <span class="logo-sub">PERSONAL TRACKER</span>
       </div>
     </div>
-    <div style="display:flex;align-items:center;gap:10px">
-      <div class="currency-pill" onclick="toggleCurrency()" title="Toggle currency">
+    <div style="display:flex;align-items:center;gap:8px">
+      <div class="currency-pill" onclick="toggleCurrency()" title="Toggle currency display">
         <span id="pillINR" class="active">₹ INR</span>
         <span id="pillNZD">NZ$</span>
       </div>
-      <button class="btn btn-sm btn-outline" onclick="exportData()" title="Export data">⬇️</button>
+      <button class="btn btn-sm btn-outline" onclick="exportData()" title="Export data as JSON" style="padding:6px 10px">⬇️</button>
     </div>
   </header>
 
-  <div style="display:flex;flex:1;min-height:0">
+  <!-- ══ BODY ROW ══ -->
+  <div class="body-row">
 
-    <!-- SIDEBAR (desktop) -->
+    <!-- Sidebar — desktop -->
     <nav class="sidebar" id="sidebarNav">
-      <div class="nav-item active" data-tab="home"><span class="nav-icon">🏠</span>Home</div>
-      <div class="nav-item" data-tab="banks"><span class="nav-icon">🏦</span>Banks</div>
-      <div class="nav-item" data-tab="cards"><span class="nav-icon">💳</span>Cards</div>
-      <div class="nav-item" data-tab="loans"><span class="nav-icon">🤝</span>Loans</div>
-      <div class="nav-item" data-tab="invest"><span class="nav-icon">📈</span>Invest</div>
-      <div class="nav-item" data-tab="insure"><span class="nav-icon">🛡️</span>Insure</div>
-      <div class="nav-item" data-tab="txns"><span class="nav-icon">📋</span>Txns</div>
-      <div class="nav-item" data-tab="budget"><span class="nav-icon">🎯</span>Budget</div>
+      <div class="nav-item active" data-tab="home">   <span class="nav-icon">🏠</span>Home</div>
+      <div class="nav-item"        data-tab="banks">  <span class="nav-icon">🏦</span>Banks</div>
+      <div class="nav-item"        data-tab="cards">  <span class="nav-icon">💳</span>Cards</div>
+      <div class="nav-item"        data-tab="loans">  <span class="nav-icon">🤝</span>Loans</div>
+      <div class="nav-item"        data-tab="invest"> <span class="nav-icon">📈</span>Invest</div>
+      <div class="nav-item"        data-tab="insure"> <span class="nav-icon">🛡️</span>Insure</div>
+      <div class="nav-item"        data-tab="txns">   <span class="nav-icon">📋</span>Txns</div>
+      <div class="nav-item"        data-tab="budget"> <span class="nav-icon">🎯</span>Budget</div>
     </nav>
 
-    <!-- MAIN CONTENT -->
+    <!-- Content pages -->
     <div class="content-area">
       <div id="page-home"   class="page active"></div>
       <div id="page-banks"  class="page"></div>
@@ -64,22 +84,22 @@ app.get('/', (c) => {
     </div>
   </div>
 
-  <!-- BOTTOM NAV (mobile) -->
+  <!-- ══ BOTTOM NAV — mobile ══ -->
   <nav class="bottom-nav" id="bottomNav">
-    <div class="nav-item active" data-tab="home"><span class="nav-icon">🏠</span></div>
-    <div class="nav-item" data-tab="banks"><span class="nav-icon">🏦</span></div>
-    <div class="nav-item" data-tab="cards"><span class="nav-icon">💳</span></div>
-    <div class="nav-item" data-tab="loans"><span class="nav-icon">🤝</span></div>
-    <div class="nav-item" data-tab="invest"><span class="nav-icon">📈</span></div>
-    <div class="nav-item" data-tab="insure"><span class="nav-icon">🛡️</span></div>
-    <div class="nav-item" data-tab="txns"><span class="nav-icon">📋</span></div>
-    <div class="nav-item" data-tab="budget"><span class="nav-icon">🎯</span></div>
+    <div class="nav-item active" data-tab="home">   <span class="nav-icon">🏠</span></div>
+    <div class="nav-item"        data-tab="banks">  <span class="nav-icon">🏦</span></div>
+    <div class="nav-item"        data-tab="cards">  <span class="nav-icon">💳</span></div>
+    <div class="nav-item"        data-tab="loans">  <span class="nav-icon">🤝</span></div>
+    <div class="nav-item"        data-tab="invest"> <span class="nav-icon">📈</span></div>
+    <div class="nav-item"        data-tab="insure"> <span class="nav-icon">🛡️</span></div>
+    <div class="nav-item"        data-tab="txns">   <span class="nav-icon">📋</span></div>
+    <div class="nav-item"        data-tab="budget"> <span class="nav-icon">🎯</span></div>
   </nav>
 
-  <!-- FAB -->
+  <!-- ══ FAB ══ -->
   <button class="fab hidden" id="fab" onclick="fabClick()">+</button>
 
-  <!-- MODAL -->
+  <!-- ══ MODAL SHEET ══ -->
   <div class="modal-overlay" id="modalOverlay" onclick="closeModal(event)">
     <div class="modal-sheet" id="modalSheet" onclick="event.stopPropagation()">
       <div class="modal-handle"></div>
@@ -87,9 +107,10 @@ app.get('/', (c) => {
     </div>
   </div>
 
-  <!-- TOAST -->
+  <!-- ══ TOAST ══ -->
   <div class="toast" id="toast"></div>
-</div>
+
+</div><!-- /app-shell -->
 
 <script src="/static/app.js"></script>
 </body>

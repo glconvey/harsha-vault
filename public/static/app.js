@@ -1,153 +1,143 @@
 // ============================================================
-//  FINANCE VAULT — app.js
+//  FINANCE VAULT — Complete App Logic
 // ============================================================
 
-// ========== STATE ==========
+// ---- STATE ----
 let displayCurrency = 'INR';
 let currentTab = 'home';
-let fxRate = 83.50; // INR per 1 NZD (default)
-let txnFilter = 'all';
-let txnSearch = '';
-
-const STORAGE_KEY = 'finvault_data_v2';
+let fxRate = 55.40;
+let deferredInstallPrompt = null;
 
 let allData = {
-  accounts: [],       // { id, name, type:'bank'|'cc', currency:'INR'|'NZD', balance, credit_limit, expense }
-  loans: [],          // { id, name, loan_type:'owed'|'lent', currency, principal, outstanding, rate, emi, start_date, notes }
-  transactions: [],   // { id, account_id, type:'credit'|'debit', amount, description, category, date }
-  investments: [],    // { id, name, inv_type, currency, invested, current_value, units, notes }
-  insurances: [],     // { id, name, ins_type, premium, frequency, coverage, next_due, notes }
-  budgets: [],        // { id, category, monthly_limit, currency }
+  accounts: [],
+  loans: [],
+  transactions: [],
+  investments: [],
+  insurances: [],
+  budgets: []
 };
 
-// ========== CATEGORIES ==========
-const TXN_CATEGORIES = [
-  { emoji: '🛒', label: 'Groceries' },
-  { emoji: '🍽️', label: 'Dining' },
-  { emoji: '🚗', label: 'Transport' },
-  { emoji: '🏠', label: 'Housing' },
-  { emoji: '💡', label: 'Utilities' },
-  { emoji: '🏥', label: 'Health' },
-  { emoji: '🎓', label: 'Education' },
-  { emoji: '🎬', label: 'Entertainment' },
-  { emoji: '👗', label: 'Shopping' },
-  { emoji: '✈️', label: 'Travel' },
-  { emoji: '💰', label: 'Income' },
-  { emoji: '💸', label: 'Transfer' },
-  { emoji: '📱', label: 'Subscriptions' },
-  { emoji: '🏦', label: 'Banking' },
-  { emoji: '📦', label: 'Other' },
-];
-
-const INV_TYPES = ['Stocks', 'Mutual Fund', 'Fixed Deposit', 'Gold', 'Crypto', 'Real Estate', 'PPF', 'NPS', 'Other'];
-const INS_TYPES = ['Life', 'Health', 'Vehicle', 'Travel', 'Home', 'Term', 'ULIP', 'Other'];
-
-// ========== PERSISTENCE ==========
+// ---- LOCAL STORAGE ----
 function saveData() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(allData)); } catch(e) {}
+  localStorage.setItem('finvault_data', JSON.stringify(allData));
 }
 
 function loadData() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
+  const raw = localStorage.getItem('finvault_data');
+  if (raw) {
+    try {
       const parsed = JSON.parse(raw);
-      allData = Object.assign({ accounts:[], loans:[], transactions:[], investments:[], insurances:[], budgets:[] }, parsed);
-    }
-  } catch(e) {}
+      allData = { ...allData, ...parsed };
+    } catch(e) {}
+  }
+  const savedCurr = localStorage.getItem('finvault_currency');
+  if (savedCurr) displayCurrency = savedCurr;
+  const savedFx = localStorage.getItem('finvault_fx');
+  if (savedFx) fxRate = parseFloat(savedFx);
 }
 
-// ========== ID GENERATOR ==========
-function genId() { return Date.now() + Math.floor(Math.random() * 1000); }
+// ---- ID GENERATOR ----
+function nextId(arr) {
+  return arr.length === 0 ? 1 : Math.max(...arr.map(x => x.id || 0)) + 1;
+}
 
-// ========== CURRENCY HELPERS ==========
-function toINR(val, curr) { return curr === 'NZD' ? parseFloat(val) * fxRate : parseFloat(val); }
-function toDisplay(inrVal) { return displayCurrency === 'NZD' ? inrVal / fxRate : inrVal; }
-function currSym() { return displayCurrency === 'NZD' ? 'NZ$' : '₹'; }
+// ---- CURRENCY HELPERS ----
+function toINR(val, curr) {
+  return curr === 'NZD' ? val * fxRate : val;
+}
+
+function toDisplay(inrVal) {
+  return displayCurrency === 'NZD' ? inrVal / fxRate : inrVal;
+}
 
 function fmt(inrVal) {
   const v = toDisplay(inrVal);
-  const s = currSym();
-  if (Math.abs(v) >= 1e7) return s + (v/1e7).toFixed(2) + 'Cr';
-  if (Math.abs(v) >= 1e5) return s + (v/1e5).toFixed(2) + 'L';
-  if (Math.abs(v) >= 1e3) return s + (v/1e3).toFixed(1) + 'K';
-  return s + v.toFixed(2);
-}
-
-function fmtFull(inrVal) {
-  const v = toDisplay(inrVal);
-  const s = currSym();
-  return s + Math.abs(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const sym = displayCurrency === 'NZD' ? 'NZ$' : '₹';
+  if (Math.abs(v) >= 1e7) return sym + (v / 1e7).toFixed(2) + 'Cr';
+  if (Math.abs(v) >= 1e5) return sym + (v / 1e5).toFixed(2) + 'L';
+  if (Math.abs(v) >= 1e3) return sym + (v / 1e3).toFixed(1) + 'K';
+  return sym + v.toFixed(2);
 }
 
 function fmtPlain(inrVal) {
   const v = toDisplay(inrVal);
-  const s = currSym();
-  const abs = Math.abs(v).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return (v < 0 ? '-' : '') + s + abs;
+  const sym = displayCurrency === 'NZD' ? 'NZ$' : '₹';
+  return sym + Math.abs(v).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
-// ========== HELPERS ==========
+function fmtRaw(val) {
+  const sym = displayCurrency === 'NZD' ? 'NZ$' : '₹';
+  return sym + Math.abs(val).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
 function esc(s) {
-  return (s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function today() { return new Date().toISOString().split('T')[0]; }
-
-function catEmoji(cat) {
-  const c = TXN_CATEGORIES.find(x => x.label === cat);
-  return c ? c.emoji : '📦';
+function today() {
+  return new Date().toISOString().split('T')[0];
 }
 
+// ---- ACCOUNT EMOJI ----
 function getAccountEmoji(acc) {
-  if (!acc) return '🏦';
   if (acc.type === 'cc') return '💳';
   if (acc.currency === 'NZD') return '🥝';
   const n = (acc.name || '').toLowerCase();
-  if (n.includes('sbi'))      return '🏛️';
-  if (n.includes('hdfc'))     return '🏦';
-  if (n.includes('icici'))    return '🏢';
-  if (n.includes('axis'))     return '💼';
-  if (n.includes('kotak'))    return '🏧';
-  if (n.includes('amazon'))   return '📦';
-  if (n.includes('fi'))       return '📱';
-  if (n.includes('niyo'))     return '🌐';
-  if (n.includes('jupiter'))  return '🪐';
-  if (n.includes('paytm'))    return '💰';
-  if (n.includes('saving'))   return '🏦';
+  if (n.includes('sbi'))     return '🏛️';
+  if (n.includes('hdfc'))    return '🏦';
+  if (n.includes('axis'))    return '💼';
+  if (n.includes('amazon'))  return '📦';
+  if (n.includes('fi'))      return '📱';
+  if (n.includes('niyo'))    return '🌐';
+  if (n.includes('jupiter')) return '🪐';
+  if (n.includes('paytm'))   return '📲';
+  if (n.includes('icici'))   return '🏢';
+  if (n.includes('kotak'))   return '🏪';
+  if (n.includes('cash'))    return '💵';
   return '🏦';
 }
 
-function getLoanEmoji(loan) { return loan.loan_type === 'lent' ? '🤲' : '💸'; }
-
-function getInvEmoji(type) {
-  const map = { 'Stocks':'📈','Mutual Fund':'💹','Fixed Deposit':'🏦','Gold':'🥇','Crypto':'₿','Real Estate':'🏠','PPF':'📋','NPS':'👴','Other':'💰' };
-  return map[type] || '📈';
+function getCategoryEmoji(cat) {
+  const map = {
+    'Food': '🍔', 'Groceries': '🛒', 'Transport': '🚗', 'Fuel': '⛽',
+    'Shopping': '🛍️', 'Entertainment': '🎬', 'Health': '💊', 'Education': '📚',
+    'Utilities': '💡', 'Rent': '🏠', 'Salary': '💼', 'Investment': '📈',
+    'Travel': '✈️', 'Dining': '🍽️', 'Subscription': '🔄', 'Insurance': '🛡️',
+    'EMI': '📅', 'Transfer': '🔀', 'Other': '📌'
+  };
+  return map[cat] || '📌';
 }
 
-function getInsEmoji(type) {
-  const map = { 'Life':'❤️','Health':'🏥','Vehicle':'🚗','Travel':'✈️','Home':'🏠','Term':'⏳','ULIP':'📊','Other':'🛡️' };
-  return map[type] || '🛡️';
+function getInvestEmoji(type) {
+  const map = {
+    'Mutual Fund': '📊', 'Stocks': '📈', 'FD': '🏦', 'Gold': '🥇',
+    'PPF': '📋', 'NPS': '🏛️', 'Crypto': '₿', 'Real Estate': '🏘️',
+    'Bonds': '📜', 'ETF': '📉', 'Other': '💰'
+  };
+  return map[type] || '💰';
 }
 
-// ========== NET POSITION ==========
+// ---- NET POSITION ----
 function netPosition() {
-  let cash = 0, ccExp = 0, owe = 0, lent = 0, invested = 0;
+  let cash = 0, ccExp = 0, owe = 0, lent = 0;
   (allData.accounts || []).forEach(a => {
-    if (a.type === 'bank') cash += toINR(a.balance || 0, a.currency);
-    else ccExp += toINR(a.expense || 0, a.currency);
+    if (a.type === 'bank')
+      cash += toINR(parseFloat(a.balance || 0), a.currency);
+    else
+      ccExp += toINR(parseFloat(a.expense || 0), a.currency);
   });
   (allData.loans || []).forEach(l => {
-    if (l.loan_type === 'owed') owe += toINR(l.outstanding || 0, l.currency);
-    else lent += toINR(l.outstanding || 0, l.currency);
+    if (l.loan_type === 'owed')
+      owe  += toINR(parseFloat(l.outstanding || 0), l.currency);
+    else
+      lent += toINR(parseFloat(l.outstanding || 0), l.currency);
   });
-  (allData.investments || []).forEach(i => {
-    invested += toINR(i.current_value || i.invested || 0, i.currency || 'INR');
-  });
-  return { cash, ccExp, owe, lent, invested, net: cash - ccExp - owe + lent };
+  const invest = (allData.investments || []).reduce((s, i) =>
+    s + toINR(parseFloat(i.current_value || 0), i.currency || 'INR'), 0);
+  return { cash, ccExp, owe, lent, invest, net: cash - ccExp - owe + lent };
 }
 
-// ========== NAVIGATION ==========
+// ---- NAVIGATION ----
 function switchTab(tab) {
   currentTab = tab;
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -155,7 +145,7 @@ function switchTab(tab) {
   document.querySelectorAll('#sidebarNav .nav-item, #bottomNav .nav-item').forEach(n => n.classList.remove('active'));
   document.querySelectorAll(`[data-tab="${tab}"]`).forEach(n => n.classList.add('active'));
   updateFab();
-  renderCurrentTab();
+  renderTab(tab);
 }
 
 function updateFab() {
@@ -165,14 +155,14 @@ function updateFab() {
 }
 
 function fabClick() {
-  switch(currentTab) {
+  switch (currentTab) {
     case 'banks':  openModal('add-account', { defaultType: 'bank' }); break;
-    case 'cards':  openModal('add-account', { defaultType: 'cc' }); break;
-    case 'loans':  openModal('add-loan'); break;
-    case 'invest': openModal('add-investment'); break;
-    case 'insure': openModal('add-insurance'); break;
-    case 'budget': openModal('add-budget'); break;
-    default:       openModal('add-transaction');
+    case 'cards':  openModal('add-account', { defaultType: 'cc' });   break;
+    case 'loans':  openModal('add-loan');         break;
+    case 'invest': openModal('add-investment');   break;
+    case 'insure': openModal('add-insurance');    break;
+    case 'budget': openModal('add-budget');       break;
+    default:       openModal('add-transaction');  break;
   }
 }
 
@@ -180,36 +170,34 @@ document.querySelectorAll('.nav-item').forEach(item => {
   item.addEventListener('click', () => switchTab(item.dataset.tab));
 });
 
-// ========== CURRENCY TOGGLE ==========
+// ---- CURRENCY TOGGLE ----
 function toggleCurrency() {
   displayCurrency = displayCurrency === 'INR' ? 'NZD' : 'INR';
+  localStorage.setItem('finvault_currency', displayCurrency);
   document.getElementById('pillINR').classList.toggle('active', displayCurrency === 'INR');
   document.getElementById('pillNZD').classList.toggle('active', displayCurrency === 'NZD');
-  renderCurrentTab();
+  renderTab(currentTab);
 }
 
-// ========== TOAST ==========
-let toastTimer;
-function showToast(msg, type = '') {
+// ---- TOAST ----
+function showToast(msg, emoji = '✅') {
   const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.style.borderColor = type === 'error' ? 'var(--red)' : type === 'success' ? 'var(--green)' : '';
+  t.textContent = emoji + ' ' + msg;
   t.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-// ========== MODAL ==========
+// ---- MODAL ----
 function openModal(type, data = null) {
-  const overlay = document.getElementById('modalOverlay');
-  document.getElementById('modalContent').innerHTML = buildModalHTML(type, data);
-  overlay.classList.add('show');
-  bindModalEvents(type, data);
+  document.getElementById('modalContent').innerHTML = getModalHTML(type, data);
+  document.getElementById('modalOverlay').classList.add('show');
+  bindSegControls();
+  bindModalSave(type, data);
   // Focus first input
   setTimeout(() => {
-    const first = document.querySelector('#modalContent .form-input, #modalContent .form-select');
+    const first = document.querySelector('#modalContent .form-input');
     if (first) first.focus();
-  }, 100);
+  }, 360);
 }
 
 function closeModal(e) {
@@ -221,345 +209,18 @@ function closeModalDirect() {
   document.getElementById('modalOverlay').classList.remove('show');
 }
 
-// ========== MODAL HTML BUILDERS ==========
-function buildModalHTML(type, data) {
-  const d = data || {};
-
-  if (type === 'add-account') {
-    const isCC = d.defaultType === 'cc';
-    return `
-    <div class="modal-title">${isCC ? '💳 Add Credit Card' : '🏦 Add Account'}</div>
-    <div class="form-group">
-      <label class="form-label">Account Name</label>
-      <input class="form-input" id="mf-name" placeholder="e.g. SBI Savings, HDFC CC">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Type</label>
-      <div class="seg-control" id="mf-type-seg">
-        <span class="seg-btn ${!isCC ? 'active' : ''}" data-val="bank">🏦 Bank</span>
-        <span class="seg-btn ${isCC ? 'active' : ''}" data-val="cc">💳 Credit Card</span>
-      </div>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Currency</label>
-      <div class="seg-control" id="mf-curr-seg">
-        <span class="seg-btn active" data-val="INR">₹ INR</span>
-        <span class="seg-btn" data-val="NZD">NZ$ NZD</span>
-      </div>
-    </div>
-    <div id="mf-bank-fields">
-      <div class="form-group">
-        <label class="form-label">Current Balance</label>
-        <input class="form-input mono" id="mf-balance" type="number" placeholder="0.00" value="0">
-      </div>
-    </div>
-    <div id="mf-cc-fields" style="display:none">
-      <div class="form-group">
-        <label class="form-label">Current Outstanding / Expense</label>
-        <input class="form-input mono" id="mf-expense" type="number" placeholder="0.00" value="0">
-      </div>
-      <div class="form-group">
-        <label class="form-label">Credit Limit</label>
-        <input class="form-input mono" id="mf-limit" type="number" placeholder="0.00" value="0">
-      </div>
-    </div>
-    <button class="btn btn-gold" style="width:100%;margin-top:4px;justify-content:center" id="mf-save">Save Account</button>`;
-  }
-
-  if (type === 'add-transaction') {
-    const accOpts = (allData.accounts || []).map(a =>
-      `<option value="${a.id}">${esc(a.name)}</option>`).join('');
-    const catOpts = TXN_CATEGORIES.map(c =>
-      `<option value="${c.label}">${c.emoji} ${c.label}</option>`).join('');
-    if (!accOpts) return `<div class="modal-title">💸 Add Transaction</div><div class="empty-state">Please add an account first.</div>`;
-    return `
-    <div class="modal-title">💸 Transaction</div>
-    <div class="form-group">
-      <label class="form-label">Account</label>
-      <select class="form-select" id="mf-tacc">${accOpts}</select>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Type</label>
-      <div class="seg-control" id="mf-ttype-seg">
-        <span class="seg-btn active" data-val="debit">🔴 Debit / Expense</span>
-        <span class="seg-btn" data-val="credit">🟢 Credit / Income</span>
-      </div>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Amount</label>
-      <input class="form-input mono" id="mf-tamount" type="number" placeholder="0.00" min="0">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Description</label>
-      <input class="form-input" id="mf-tdesc" placeholder="What was this for?">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Category</label>
-      <select class="form-select" id="mf-tcat">${catOpts}</select>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Date</label>
-      <input class="form-input" id="mf-tdate" type="date" value="${today()}">
-    </div>
-    <button class="btn btn-gold" style="width:100%;margin-top:4px;justify-content:center" id="mf-save">Save Transaction</button>`;
-  }
-
-  if (type === 'add-loan') {
-    return `
-    <div class="modal-title">🤝 Add Loan</div>
-    <div class="form-group">
-      <label class="form-label">Person / Lender Name</label>
-      <input class="form-input" id="mf-lname" placeholder="Name">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Type</label>
-      <div class="seg-control" id="mf-ltype-seg">
-        <span class="seg-btn active" data-val="owed">💸 I Owe</span>
-        <span class="seg-btn" data-val="lent">🤲 I Lent</span>
-      </div>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Currency</label>
-      <div class="seg-control" id="mf-lcurr-seg">
-        <span class="seg-btn active" data-val="INR">₹ INR</span>
-        <span class="seg-btn" data-val="NZD">NZ$ NZD</span>
-      </div>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Principal Amount</label>
-      <input class="form-input mono" id="mf-lprincipal" type="number" placeholder="0.00">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Outstanding Amount</label>
-      <input class="form-input mono" id="mf-loutstanding" type="number" placeholder="0.00">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Interest Rate (% p.a.)</label>
-      <input class="form-input mono" id="mf-lrate" type="number" placeholder="0" step="0.1">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Monthly EMI / Payment</label>
-      <input class="form-input mono" id="mf-lemi" type="number" placeholder="0.00">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Notes</label>
-      <input class="form-input" id="mf-lnotes" placeholder="Optional notes">
-    </div>
-    <button class="btn btn-gold" style="width:100%;margin-top:4px;justify-content:center" id="mf-save">Save Loan</button>`;
-  }
-
-  if (type === 'add-investment') {
-    const typeOpts = INV_TYPES.map(t => `<option>${t}</option>`).join('');
-    return `
-    <div class="modal-title">📈 Add Investment</div>
-    <div class="form-group">
-      <label class="form-label">Name</label>
-      <input class="form-input" id="mf-iname" placeholder="e.g. HDFC Nifty 50 Fund">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Type</label>
-      <select class="form-select" id="mf-itype">${typeOpts}</select>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Currency</label>
-      <div class="seg-control" id="mf-icurr-seg">
-        <span class="seg-btn active" data-val="INR">₹ INR</span>
-        <span class="seg-btn" data-val="NZD">NZ$ NZD</span>
-      </div>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Amount Invested</label>
-      <input class="form-input mono" id="mf-iinvested" type="number" placeholder="0.00">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Current Value</label>
-      <input class="form-input mono" id="mf-ivalue" type="number" placeholder="0.00">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Units / Quantity (optional)</label>
-      <input class="form-input mono" id="mf-iunits" type="number" placeholder="0">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Notes</label>
-      <input class="form-input" id="mf-inotes" placeholder="Optional notes">
-    </div>
-    <button class="btn btn-gold" style="width:100%;margin-top:4px;justify-content:center" id="mf-save">Save Investment</button>`;
-  }
-
-  if (type === 'add-insurance') {
-    const typeOpts = INS_TYPES.map(t => `<option>${t}</option>`).join('');
-    return `
-    <div class="modal-title">🛡️ Add Insurance</div>
-    <div class="form-group">
-      <label class="form-label">Policy Name</label>
-      <input class="form-input" id="mf-pname" placeholder="e.g. LIC Term Plan">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Type</label>
-      <select class="form-select" id="mf-ptype">${typeOpts}</select>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Premium Amount (₹)</label>
-      <input class="form-input mono" id="mf-ppremium" type="number" placeholder="0.00">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Frequency</label>
-      <div class="seg-control" id="mf-pfreq-seg">
-        <span class="seg-btn active" data-val="Monthly">Monthly</span>
-        <span class="seg-btn" data-val="Quarterly">Quarterly</span>
-        <span class="seg-btn" data-val="Yearly">Yearly</span>
-      </div>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Coverage Amount (₹)</label>
-      <input class="form-input mono" id="mf-pcoverage" type="number" placeholder="0.00">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Next Due Date</label>
-      <input class="form-input" id="mf-pdue" type="date" value="${today()}">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Notes</label>
-      <input class="form-input" id="mf-pnotes" placeholder="Policy number, provider, etc.">
-    </div>
-    <button class="btn btn-gold" style="width:100%;margin-top:4px;justify-content:center" id="mf-save">Save Insurance</button>`;
-  }
-
-  if (type === 'add-budget') {
-    const catOpts = TXN_CATEGORIES.map(c =>
-      `<option value="${c.label}">${c.emoji} ${c.label}</option>`).join('');
-    return `
-    <div class="modal-title">🎯 Add Budget</div>
-    <div class="form-group">
-      <label class="form-label">Category</label>
-      <select class="form-select" id="mf-bcat">${catOpts}</select>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Monthly Limit (₹)</label>
-      <input class="form-input mono" id="mf-blimit" type="number" placeholder="0.00">
-    </div>
-    <button class="btn btn-gold" style="width:100%;margin-top:4px;justify-content:center" id="mf-save">Save Budget</button>`;
-  }
-
-  if (type === 'edit-balance') {
-    const acc = (allData.accounts || []).find(a => a.id == d.id);
-    if (!acc) return '';
-    const isCC = acc.type === 'cc';
-    return `
-    <div class="modal-title">✏️ Edit ${esc(acc.name)}</div>
-    ${isCC ? `
-    <div class="form-group">
-      <label class="form-label">Outstanding / Expense</label>
-      <input class="form-input mono" id="mf-expense" type="number" value="${acc.expense || 0}">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Credit Limit</label>
-      <input class="form-input mono" id="mf-limit" type="number" value="${acc.credit_limit || 0}">
-    </div>` : `
-    <div class="form-group">
-      <label class="form-label">Current Balance</label>
-      <input class="form-input mono" id="mf-balance" type="number" value="${acc.balance || 0}">
-    </div>`}
-    <div style="display:flex;gap:10px;margin-top:4px">
-      <button class="btn btn-gold" style="flex:1;justify-content:center" id="mf-save">Update</button>
-      <button class="btn btn-red btn-sm" style="justify-content:center" onclick="confirmDelete('account',${acc.id})">🗑️ Delete</button>
-    </div>`;
-  }
-
-  if (type === 'edit-loan') {
-    const loan = (allData.loans || []).find(l => l.id == d.id);
-    if (!loan) return '';
-    return `
-    <div class="modal-title">✏️ Edit Loan — ${esc(loan.name)}</div>
-    <div class="form-group">
-      <label class="form-label">Outstanding Amount</label>
-      <input class="form-input mono" id="mf-loutstanding" type="number" value="${loan.outstanding || 0}">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Monthly EMI</label>
-      <input class="form-input mono" id="mf-lemi" type="number" value="${loan.emi || 0}">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Notes</label>
-      <input class="form-input" id="mf-lnotes" value="${esc(loan.notes || '')}">
-    </div>
-    <div style="display:flex;gap:10px;margin-top:4px">
-      <button class="btn btn-gold" style="flex:1;justify-content:center" id="mf-save">Update</button>
-      <button class="btn btn-red btn-sm" style="justify-content:center" onclick="confirmDelete('loan',${loan.id})">🗑️ Delete</button>
-    </div>`;
-  }
-
-  if (type === 'edit-investment') {
-    const inv = (allData.investments || []).find(i => i.id == d.id);
-    if (!inv) return '';
-    return `
-    <div class="modal-title">✏️ Edit — ${esc(inv.name)}</div>
-    <div class="form-group">
-      <label class="form-label">Current Value</label>
-      <input class="form-input mono" id="mf-ivalue" type="number" value="${inv.current_value || inv.invested || 0}">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Amount Invested</label>
-      <input class="form-input mono" id="mf-iinvested" type="number" value="${inv.invested || 0}">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Notes</label>
-      <input class="form-input" id="mf-inotes" value="${esc(inv.notes || '')}">
-    </div>
-    <div style="display:flex;gap:10px;margin-top:4px">
-      <button class="btn btn-gold" style="flex:1;justify-content:center" id="mf-save">Update</button>
-      <button class="btn btn-red btn-sm" style="justify-content:center" onclick="confirmDelete('investment',${inv.id})">🗑️ Delete</button>
-    </div>`;
-  }
-
-  if (type === 'edit-insurance') {
-    const ins = (allData.insurances || []).find(i => i.id == d.id);
-    if (!ins) return '';
-    return `
-    <div class="modal-title">✏️ Edit — ${esc(ins.name)}</div>
-    <div class="form-group">
-      <label class="form-label">Premium Amount</label>
-      <input class="form-input mono" id="mf-ppremium" type="number" value="${ins.premium || 0}">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Next Due Date</label>
-      <input class="form-input" id="mf-pdue" type="date" value="${ins.next_due || today()}">
-    </div>
-    <div class="form-group">
-      <label class="form-label">Notes</label>
-      <input class="form-input" id="mf-pnotes" value="${esc(ins.notes || '')}">
-    </div>
-    <div style="display:flex;gap:10px;margin-top:4px">
-      <button class="btn btn-gold" style="flex:1;justify-content:center" id="mf-save">Update</button>
-      <button class="btn btn-red btn-sm" style="justify-content:center" onclick="confirmDelete('insurance',${ins.id})">🗑️ Delete</button>
-    </div>`;
-  }
-
-  if (type === 'fx-rate') {
-    return `
-    <div class="modal-title">💱 FX Rate (INR per NZD)</div>
-    <div class="form-group">
-      <label class="form-label">1 NZD = ? INR</label>
-      <input class="form-input mono" id="mf-fxrate" type="number" step="0.01" value="${fxRate}">
-    </div>
-    <p style="font-size:12px;color:var(--text2);margin-bottom:14px">Update the exchange rate to get accurate cross-currency totals.</p>
-    <button class="btn btn-gold" style="width:100%;justify-content:center" id="mf-save">Update Rate</button>`;
-  }
-
-  if (type === 'confirm-delete') {
-    return `
-    <div class="modal-title">🗑️ Confirm Delete</div>
-    <p style="color:var(--text2);font-size:14px;margin-bottom:4px">Are you sure you want to delete this item? This cannot be undone.</p>
-    <div class="confirm-actions">
-      <button class="btn btn-outline" style="justify-content:center" onclick="closeModalDirect()">Cancel</button>
-      <button class="btn btn-red" style="justify-content:center" id="mf-confirm-delete" data-type="${d.itemType}" data-id="${d.id}">Delete</button>
-    </div>`;
-  }
-
-  return '<div class="empty-state">Unknown form.</div>';
+// ---- SEG CONTROL ----
+function bindSegControls() {
+  document.querySelectorAll('.seg-control').forEach(seg => {
+    seg.querySelectorAll('.seg-btn').forEach(btn => {
+      btn.addEventListener('click', function () {
+        this.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+      });
+    });
+  });
 }
 
-// ========== SEGMENT CONTROL HELPER ==========
 function getSegVal(id) {
   const seg = document.getElementById(id);
   if (!seg) return '';
@@ -567,292 +228,342 @@ function getSegVal(id) {
   return active ? active.dataset.val : '';
 }
 
-// ========== BIND MODAL EVENTS ==========
-function bindModalEvents(type, data) {
-  const d = data || {};
-
-  // Bind all segmented controls
-  document.querySelectorAll('#modalContent .seg-control').forEach(seg => {
-    seg.querySelectorAll('.seg-btn').forEach(btn => {
-      btn.addEventListener('click', function() {
-        this.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
-        this.classList.add('active');
-        // Toggle bank/cc fields in add-account
-        if (seg.id === 'mf-type-seg') {
-          const isCCNow = this.dataset.val === 'cc';
-          const bf = document.getElementById('mf-bank-fields');
-          const cf = document.getElementById('mf-cc-fields');
-          if (bf) bf.style.display = isCCNow ? 'none' : '';
-          if (cf) cf.style.display = isCCNow ? '' : 'none';
-        }
-      });
-    });
-  });
-
-  // Initialize cc/bank field visibility
-  if (type === 'add-account') {
-    const isCCInit = d.defaultType === 'cc';
-    const bf = document.getElementById('mf-bank-fields');
-    const cf = document.getElementById('mf-cc-fields');
-    if (bf) bf.style.display = isCCInit ? 'none' : '';
-    if (cf) cf.style.display = isCCInit ? '' : 'none';
-  }
-
-  const saveBtn = document.getElementById('mf-save');
-  if (saveBtn) {
-    saveBtn.addEventListener('click', () => handleSave(type, data));
-  }
-
-  const delBtn = document.getElementById('mf-confirm-delete');
-  if (delBtn) {
-    delBtn.addEventListener('click', () => {
-      doDelete(delBtn.dataset.type, parseInt(delBtn.dataset.id));
-    });
-  }
-}
-
-// ========== SAVE HANDLERS ==========
-function handleSave(type, data) {
+// ============================================================
+//  MODAL HTML BUILDERS
+// ============================================================
+function getModalHTML(type, data) {
   const d = data || {};
 
   if (type === 'add-account') {
-    const name = document.getElementById('mf-name').value.trim();
-    if (!name) { showToast('Please enter account name', 'error'); return; }
-    const accType = getSegVal('mf-type-seg');
-    const curr    = getSegVal('mf-curr-seg');
-    const isCC    = accType === 'cc';
-    const acc = {
-      id: genId(),
-      name,
-      type: accType,
-      currency: curr,
-      balance: isCC ? 0 : parseFloat(document.getElementById('mf-balance').value || 0),
-      expense: isCC ? parseFloat(document.getElementById('mf-expense').value || 0) : 0,
-      credit_limit: isCC ? parseFloat(document.getElementById('mf-limit').value || 0) : 0,
-    };
-    allData.accounts.push(acc);
-    saveData();
-    showToast('Account saved ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
+    const defType = d.defaultType || 'bank';
+    return `
+    <div class="modal-title">${d.id ? 'Edit' : 'Add'} Account</div>
+    <div class="form-group"><label class="form-label">Account Name</label>
+      <input class="form-input" id="mf-name" placeholder="e.g. SBI Savings, HDFC CC" value="${esc(d.name||'')}"></div>
+    <div class="form-group"><label class="form-label">Type</label>
+      <div class="seg-control" id="mf-type-seg">
+        <span class="seg-btn ${defType==='bank'?'active':''}" data-val="bank">🏦 Bank</span>
+        <span class="seg-btn ${defType==='cc'?'active':''}" data-val="cc">💳 Credit Card</span>
+      </div></div>
+    <div class="form-group"><label class="form-label">Currency</label>
+      <div class="seg-control" id="mf-curr-seg">
+        <span class="seg-btn active" data-val="INR">₹ INR</span>
+        <span class="seg-btn" data-val="NZD">NZ$</span>
+      </div></div>
+    <div id="mf-bank-fields">
+      <div class="form-group"><label class="form-label">Balance</label>
+        <input class="form-input mono" id="mf-balance" type="number" value="${d.balance||0}" placeholder="0"></div>
+    </div>
+    <div id="mf-cc-fields" style="display:none">
+      <div class="form-group"><label class="form-label">Credit Limit</label>
+        <input class="form-input mono" id="mf-limit" type="number" value="${d.credit_limit||0}" placeholder="0"></div>
+      <div class="form-group"><label class="form-label">Current Expense (Outstanding)</label>
+        <input class="form-input mono" id="mf-expense" type="number" value="${d.expense||0}" placeholder="0"></div>
+    </div>
+    <button class="btn btn-gold" style="width:100%;margin-top:10px" id="mf-save">💾 Save Account</button>`;
   }
 
   if (type === 'add-transaction') {
-    const amount = parseFloat(document.getElementById('mf-tamount').value || 0);
-    if (!amount || amount <= 0) { showToast('Enter a valid amount', 'error'); return; }
-    const accId = parseInt(document.getElementById('mf-tacc').value);
-    const txnType = getSegVal('mf-ttype-seg');
-    const txn = {
-      id: genId(),
-      account_id: accId,
-      type: txnType,
-      amount,
-      description: document.getElementById('mf-tdesc').value.trim() || 'Transaction',
-      category: document.getElementById('mf-tcat').value,
-      date: document.getElementById('mf-tdate').value,
-    };
-    allData.transactions.unshift(txn);
-    // Update account balance
-    const acc = allData.accounts.find(a => a.id === accId);
-    if (acc) {
-      if (acc.type === 'bank') {
-        acc.balance = parseFloat(acc.balance || 0) + (txnType === 'credit' ? amount : -amount);
-      } else {
-        acc.expense = parseFloat(acc.expense || 0) + (txnType === 'debit' ? amount : -amount);
-        if (acc.expense < 0) acc.expense = 0;
-      }
-    }
-    saveData();
-    showToast('Transaction saved ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
+    const accOpts = (allData.accounts || []).map(a =>
+      `<option value="${a.id}">${a.name} (${a.currency})</option>`).join('');
+    const cats = ['Food','Groceries','Transport','Fuel','Shopping','Entertainment','Health',
+      'Education','Utilities','Rent','Salary','Investment','Travel','Dining','Subscription','Insurance','EMI','Transfer','Other'];
+    const catOpts = cats.map(c => `<option value="${c}" ${d.category===c?'selected':''}>${getCategoryEmoji(c)} ${c}</option>`).join('');
+    return `
+    <div class="modal-title">Add Transaction</div>
+    <div class="form-group"><label class="form-label">Account</label>
+      <select class="form-select" id="mf-tacc">${accOpts}</select></div>
+    <div class="form-group"><label class="form-label">Type</label>
+      <div class="seg-control" id="mf-ttype-seg">
+        <span class="seg-btn active" data-val="debit">🔴 Debit</span>
+        <span class="seg-btn" data-val="credit">🟢 Credit</span>
+      </div></div>
+    <div class="form-group"><label class="form-label">Amount</label>
+      <input class="form-input mono" id="mf-tamount" type="number" placeholder="0" min="0"></div>
+    <div class="form-group"><label class="form-label">Category</label>
+      <select class="form-select" id="mf-tcat">${catOpts}</select></div>
+    <div class="form-group"><label class="form-label">Description</label>
+      <input class="form-input" id="mf-tdesc" placeholder="What was this for?" value="${esc(d.description||'')}"></div>
+    <div class="form-group"><label class="form-label">Date</label>
+      <input class="form-input" id="mf-tdate" type="date" value="${d.date||today()}"></div>
+    <button class="btn btn-gold" style="width:100%;margin-top:10px" id="mf-save">💾 Save Transaction</button>`;
   }
 
   if (type === 'add-loan') {
-    const name = document.getElementById('mf-lname').value.trim();
-    if (!name) { showToast('Enter person name', 'error'); return; }
-    const loan = {
-      id: genId(),
-      name,
-      loan_type: getSegVal('mf-ltype-seg'),
-      currency: getSegVal('mf-lcurr-seg'),
-      principal: parseFloat(document.getElementById('mf-lprincipal').value || 0),
-      outstanding: parseFloat(document.getElementById('mf-loutstanding').value || 0),
-      rate: parseFloat(document.getElementById('mf-lrate').value || 0),
-      emi: parseFloat(document.getElementById('mf-lemi').value || 0),
-      notes: document.getElementById('mf-lnotes').value.trim(),
-    };
-    allData.loans.push(loan);
-    saveData();
-    showToast('Loan saved ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
+    return `
+    <div class="modal-title">${d.id ? 'Edit' : 'Add'} Loan</div>
+    <div class="form-group"><label class="form-label">Person / Bank Name</label>
+      <input class="form-input" id="mf-lname" placeholder="e.g. Home Loan - SBI" value="${esc(d.name||'')}"></div>
+    <div class="form-group"><label class="form-label">Type</label>
+      <div class="seg-control" id="mf-ltype-seg">
+        <span class="seg-btn active" data-val="owed">💸 I Owe</span>
+        <span class="seg-btn" data-val="lent">🤲 I Lent</span>
+      </div></div>
+    <div class="form-group"><label class="form-label">Currency</label>
+      <div class="seg-control" id="mf-lcurr-seg">
+        <span class="seg-btn active" data-val="INR">₹ INR</span>
+        <span class="seg-btn" data-val="NZD">NZ$</span>
+      </div></div>
+    <div class="form-group"><label class="form-label">Principal Amount</label>
+      <input class="form-input mono" id="mf-lprincipal" type="number" placeholder="0" value="${d.principal||0}"></div>
+    <div class="form-group"><label class="form-label">Outstanding Balance</label>
+      <input class="form-input mono" id="mf-loutstanding" type="number" placeholder="0" value="${d.outstanding||0}"></div>
+    <div class="form-group"><label class="form-label">Interest Rate (% per annum)</label>
+      <input class="form-input mono" id="mf-lrate" type="number" placeholder="0" step="0.1" value="${d.rate||0}"></div>
+    <div class="form-group"><label class="form-label">Monthly EMI</label>
+      <input class="form-input mono" id="mf-lemi" type="number" placeholder="0" value="${d.emi||0}"></div>
+    <div class="form-group"><label class="form-label">Notes</label>
+      <input class="form-input" id="mf-lnotes" placeholder="Optional notes" value="${esc(d.notes||'')}"></div>
+    <button class="btn btn-gold" style="width:100%;margin-top:10px" id="mf-save">💾 Save Loan</button>`;
   }
 
   if (type === 'add-investment') {
-    const name = document.getElementById('mf-iname').value.trim();
-    if (!name) { showToast('Enter investment name', 'error'); return; }
-    const inv = {
-      id: genId(),
-      name,
-      inv_type: document.getElementById('mf-itype').value,
-      currency: getSegVal('mf-icurr-seg'),
-      invested: parseFloat(document.getElementById('mf-iinvested').value || 0),
-      current_value: parseFloat(document.getElementById('mf-ivalue').value || 0),
-      units: parseFloat(document.getElementById('mf-iunits').value || 0),
-      notes: document.getElementById('mf-inotes').value.trim(),
-    };
-    allData.investments.push(inv);
-    saveData();
-    showToast('Investment saved ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
+    const types = ['Mutual Fund','Stocks','FD','Gold','PPF','NPS','Crypto','Real Estate','Bonds','ETF','Other'];
+    const typeOpts = types.map(t => `<option value="${t}" ${d.inv_type===t?'selected':''}>${getInvestEmoji(t)} ${t}</option>`).join('');
+    return `
+    <div class="modal-title">${d.id ? 'Edit' : 'Add'} Investment</div>
+    <div class="form-group"><label class="form-label">Name</label>
+      <input class="form-input" id="mf-iname" placeholder="e.g. Nifty 50 Index Fund" value="${esc(d.name||'')}"></div>
+    <div class="form-group"><label class="form-label">Type</label>
+      <select class="form-select" id="mf-itype">${typeOpts}</select></div>
+    <div class="form-group"><label class="form-label">Currency</label>
+      <div class="seg-control" id="mf-icurr-seg">
+        <span class="seg-btn active" data-val="INR">₹ INR</span>
+        <span class="seg-btn" data-val="NZD">NZ$</span>
+      </div></div>
+    <div class="form-group"><label class="form-label">Invested Amount</label>
+      <input class="form-input mono" id="mf-iinvested" type="number" placeholder="0" value="${d.invested||0}"></div>
+    <div class="form-group"><label class="form-label">Current Value</label>
+      <input class="form-input mono" id="mf-icurrent" type="number" placeholder="0" value="${d.current_value||0}"></div>
+    <div class="form-group"><label class="form-label">Platform / Broker</label>
+      <input class="form-input" id="mf-iplatform" placeholder="e.g. Zerodha, Groww" value="${esc(d.platform||'')}"></div>
+    <button class="btn btn-gold" style="width:100%;margin-top:10px" id="mf-save">💾 Save Investment</button>`;
   }
 
   if (type === 'add-insurance') {
-    const name = document.getElementById('mf-pname').value.trim();
-    if (!name) { showToast('Enter policy name', 'error'); return; }
-    const ins = {
-      id: genId(),
-      name,
-      ins_type: document.getElementById('mf-ptype').value,
-      premium: parseFloat(document.getElementById('mf-ppremium').value || 0),
-      frequency: getSegVal('mf-pfreq-seg'),
-      coverage: parseFloat(document.getElementById('mf-pcoverage').value || 0),
-      next_due: document.getElementById('mf-pdue').value,
-      notes: document.getElementById('mf-pnotes').value.trim(),
-    };
-    allData.insurances.push(ins);
-    saveData();
-    showToast('Insurance saved ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
+    const types = ['Life','Health','Vehicle','Term','ULIP','Home','Travel','Other'];
+    const typeOpts = types.map(t => `<option value="${t}" ${d.ins_type===t?'selected':''}>${t}</option>`).join('');
+    return `
+    <div class="modal-title">${d.id ? 'Edit' : 'Add'} Insurance</div>
+    <div class="form-group"><label class="form-label">Policy Name</label>
+      <input class="form-input" id="mf-insname" placeholder="e.g. LIC Jeevan Umang" value="${esc(d.name||'')}"></div>
+    <div class="form-group"><label class="form-label">Type</label>
+      <select class="form-select" id="mf-instype">${typeOpts}</select></div>
+    <div class="form-group"><label class="form-label">Insurer</label>
+      <input class="form-input" id="mf-insurer" placeholder="e.g. LIC, HDFC ERGO" value="${esc(d.insurer||'')}"></div>
+    <div class="form-group"><label class="form-label">Sum Assured</label>
+      <input class="form-input mono" id="mf-inssum" type="number" placeholder="0" value="${d.sum_assured||0}"></div>
+    <div class="form-group"><label class="form-label">Annual Premium</label>
+      <input class="form-input mono" id="mf-inspremium" type="number" placeholder="0" value="${d.premium||0}"></div>
+    <div class="form-group"><label class="form-label">Next Due Date</label>
+      <input class="form-input" id="mf-insdue" type="date" value="${d.due_date||today()}"></div>
+    <button class="btn btn-gold" style="width:100%;margin-top:10px" id="mf-save">💾 Save Insurance</button>`;
   }
 
   if (type === 'add-budget') {
-    const cat = document.getElementById('mf-bcat').value;
-    const limit = parseFloat(document.getElementById('mf-blimit').value || 0);
-    if (!limit || limit <= 0) { showToast('Enter a valid limit', 'error'); return; }
-    const existing = allData.budgets.findIndex(b => b.category === cat);
-    if (existing >= 0) {
-      allData.budgets[existing].monthly_limit = limit;
-    } else {
-      allData.budgets.push({ id: genId(), category: cat, monthly_limit: limit });
+    const cats = ['Food','Groceries','Transport','Fuel','Shopping','Entertainment','Health',
+      'Education','Utilities','Rent','Travel','Dining','Subscription','Other'];
+    const catOpts = cats.map(c => `<option value="${c}" ${d.category===c?'selected':''}>${getCategoryEmoji(c)} ${c}</option>`).join('');
+    const months = [];
+    for (let i = 0; i < 12; i++) {
+      const d2 = new Date(); d2.setMonth(d2.getMonth() + i);
+      const val = d2.toISOString().slice(0,7);
+      months.push(`<option value="${val}">${d2.toLocaleString('default',{month:'long',year:'numeric'})}</option>`);
     }
-    saveData();
-    showToast('Budget saved ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
+    return `
+    <div class="modal-title">${d.id ? 'Edit' : 'Add'} Budget</div>
+    <div class="form-group"><label class="form-label">Category</label>
+      <select class="form-select" id="mf-bcat">${catOpts}</select></div>
+    <div class="form-group"><label class="form-label">Month</label>
+      <select class="form-select" id="mf-bmonth">${months}</select></div>
+    <div class="form-group"><label class="form-label">Budget Amount (₹)</label>
+      <input class="form-input mono" id="mf-bamount" type="number" placeholder="0" value="${d.amount||0}"></div>
+    <button class="btn btn-gold" style="width:100%;margin-top:10px" id="mf-save">💾 Save Budget</button>`;
   }
 
-  if (type === 'edit-balance') {
-    const acc = allData.accounts.find(a => a.id == d.id);
-    if (!acc) return;
-    if (acc.type === 'cc') {
-      acc.expense      = parseFloat(document.getElementById('mf-expense').value || 0);
-      acc.credit_limit = parseFloat(document.getElementById('mf-limit').value || 0);
-    } else {
-      acc.balance = parseFloat(document.getElementById('mf-balance').value || 0);
+  if (type === 'set-fx') {
+    return `
+    <div class="modal-title">⚙️ FX Rate Settings</div>
+    <div class="form-group"><label class="form-label">1 NZD = ? INR</label>
+      <input class="form-input mono" id="mf-fx" type="number" step="0.01" value="${fxRate}"></div>
+    <p style="font-size:12px;color:var(--text3);margin-bottom:12px">Used for INR ↔ NZD conversion across all sections.</p>
+    <button class="btn btn-gold" style="width:100%;margin-top:4px" id="mf-save">💾 Update Rate</button>`;
+  }
+
+  return '<div class="modal-title">Coming soon</div>';
+}
+
+// ---- BIND MODAL SAVE ----
+function bindModalSave(type, data) {
+  // Wire up account type toggle
+  if (type === 'add-account') {
+    const typeSeg = document.getElementById('mf-type-seg');
+    if (typeSeg) {
+      typeSeg.querySelectorAll('.seg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.val;
+          document.getElementById('mf-bank-fields').style.display = val === 'bank' ? '' : 'none';
+          document.getElementById('mf-cc-fields').style.display   = val === 'cc'   ? '' : 'none';
+        });
+      });
+      // Set initial state
+      const defType = data?.defaultType || 'bank';
+      if (defType === 'cc') {
+        document.getElementById('mf-bank-fields').style.display = 'none';
+        document.getElementById('mf-cc-fields').style.display   = '';
+      }
     }
-    saveData();
-    showToast('Updated ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
   }
 
-  if (type === 'edit-loan') {
-    const loan = allData.loans.find(l => l.id == d.id);
-    if (!loan) return;
-    loan.outstanding = parseFloat(document.getElementById('mf-loutstanding').value || 0);
-    loan.emi         = parseFloat(document.getElementById('mf-lemi').value || 0);
-    loan.notes       = document.getElementById('mf-lnotes').value.trim();
-    saveData();
-    showToast('Loan updated ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
-  }
+  const saveBtn = document.getElementById('mf-save');
+  if (!saveBtn) return;
 
-  if (type === 'edit-investment') {
-    const inv = allData.investments.find(i => i.id == d.id);
-    if (!inv) return;
-    inv.current_value = parseFloat(document.getElementById('mf-ivalue').value || 0);
-    inv.invested      = parseFloat(document.getElementById('mf-iinvested').value || 0);
-    inv.notes         = document.getElementById('mf-inotes').value.trim();
-    saveData();
-    showToast('Investment updated ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
-  }
+  saveBtn.addEventListener('click', () => {
+    if (type === 'add-account') {
+      const name = document.getElementById('mf-name').value.trim();
+      if (!name) { showToast('Enter account name', '⚠️'); return; }
+      const accType = getSegVal('mf-type-seg');
+      const curr    = getSegVal('mf-curr-seg');
+      const acc = {
+        id:           data?.id || nextId(allData.accounts),
+        name,
+        type:         accType,
+        currency:     curr,
+        balance:      parseFloat(document.getElementById('mf-balance')?.value || 0),
+        credit_limit: parseFloat(document.getElementById('mf-limit')?.value   || 0),
+        expense:      parseFloat(document.getElementById('mf-expense')?.value || 0),
+        created_at:   data?.created_at || today()
+      };
+      if (data?.id) {
+        allData.accounts = allData.accounts.map(a => a.id === data.id ? acc : a);
+      } else {
+        allData.accounts.push(acc);
+      }
+      saveData(); closeModalDirect(); showToast('Account saved'); renderTab(currentTab);
 
-  if (type === 'edit-insurance') {
-    const ins = allData.insurances.find(i => i.id == d.id);
-    if (!ins) return;
-    ins.premium  = parseFloat(document.getElementById('mf-ppremium').value || 0);
-    ins.next_due = document.getElementById('mf-pdue').value;
-    ins.notes    = document.getElementById('mf-pnotes').value.trim();
-    saveData();
-    showToast('Insurance updated ✓', 'success');
-    closeModalDirect();
-    renderCurrentTab();
-    return;
-  }
+    } else if (type === 'add-transaction') {
+      const amt = parseFloat(document.getElementById('mf-tamount').value || 0);
+      if (!amt) { showToast('Enter amount', '⚠️'); return; }
+      const accId = parseInt(document.getElementById('mf-tacc').value);
+      const txnType = getSegVal('mf-ttype-seg');
+      const txn = {
+        id:          nextId(allData.transactions),
+        account_id:  accId,
+        type:        txnType,
+        amount:      amt,
+        category:    document.getElementById('mf-tcat').value,
+        description: document.getElementById('mf-tdesc').value.trim() || 'Transaction',
+        date:        document.getElementById('mf-tdate').value
+      };
+      allData.transactions.unshift(txn);
+      // Auto-update account balance
+      const acc = allData.accounts.find(a => a.id === accId);
+      if (acc) {
+        if (acc.type === 'bank') {
+          if (txnType === 'credit') acc.balance = (parseFloat(acc.balance)||0) + amt;
+          else acc.balance = (parseFloat(acc.balance)||0) - amt;
+        } else {
+          if (txnType === 'debit') acc.expense = (parseFloat(acc.expense)||0) + amt;
+          else acc.expense = Math.max(0, (parseFloat(acc.expense)||0) - amt);
+        }
+      }
+      saveData(); closeModalDirect(); showToast('Transaction added'); renderTab(currentTab);
 
-  if (type === 'fx-rate') {
-    const rate = parseFloat(document.getElementById('mf-fxrate').value || fxRate);
-    if (rate > 0) {
-      fxRate = rate;
-      localStorage.setItem('finvault_fxrate', rate);
-      showToast(`FX rate updated: 1 NZD = ₹${rate}`, 'success');
-      closeModalDirect();
-      renderCurrentTab();
+    } else if (type === 'add-loan') {
+      const name = document.getElementById('mf-lname').value.trim();
+      if (!name) { showToast('Enter a name', '⚠️'); return; }
+      const loan = {
+        id:          data?.id || nextId(allData.loans),
+        name,
+        loan_type:   getSegVal('mf-ltype-seg'),
+        currency:    getSegVal('mf-lcurr-seg'),
+        principal:   parseFloat(document.getElementById('mf-lprincipal').value   || 0),
+        outstanding: parseFloat(document.getElementById('mf-loutstanding').value || 0),
+        rate:        parseFloat(document.getElementById('mf-lrate').value        || 0),
+        emi:         parseFloat(document.getElementById('mf-lemi').value         || 0),
+        notes:       document.getElementById('mf-lnotes').value.trim(),
+        created_at:  data?.created_at || today()
+      };
+      if (data?.id) {
+        allData.loans = allData.loans.map(l => l.id === data.id ? loan : l);
+      } else {
+        allData.loans.push(loan);
+      }
+      saveData(); closeModalDirect(); showToast('Loan saved'); renderTab(currentTab);
+
+    } else if (type === 'add-investment') {
+      const name = document.getElementById('mf-iname').value.trim();
+      if (!name) { showToast('Enter investment name', '⚠️'); return; }
+      const inv = {
+        id:            data?.id || nextId(allData.investments),
+        name,
+        inv_type:      document.getElementById('mf-itype').value,
+        currency:      getSegVal('mf-icurr-seg'),
+        invested:      parseFloat(document.getElementById('mf-iinvested').value || 0),
+        current_value: parseFloat(document.getElementById('mf-icurrent').value  || 0),
+        platform:      document.getElementById('mf-iplatform').value.trim(),
+        created_at:    data?.created_at || today()
+      };
+      if (data?.id) {
+        allData.investments = allData.investments.map(i => i.id === data.id ? inv : i);
+      } else {
+        allData.investments.push(inv);
+      }
+      saveData(); closeModalDirect(); showToast('Investment saved'); renderTab(currentTab);
+
+    } else if (type === 'add-insurance') {
+      const name = document.getElementById('mf-insname').value.trim();
+      if (!name) { showToast('Enter policy name', '⚠️'); return; }
+      const ins = {
+        id:          data?.id || nextId(allData.insurances),
+        name,
+        ins_type:    document.getElementById('mf-instype').value,
+        insurer:     document.getElementById('mf-insurer').value.trim(),
+        sum_assured: parseFloat(document.getElementById('mf-inssum').value     || 0),
+        premium:     parseFloat(document.getElementById('mf-inspremium').value || 0),
+        due_date:    document.getElementById('mf-insdue').value,
+        created_at:  data?.created_at || today()
+      };
+      if (data?.id) {
+        allData.insurances = allData.insurances.map(i => i.id === data.id ? ins : i);
+      } else {
+        allData.insurances.push(ins);
+      }
+      saveData(); closeModalDirect(); showToast('Insurance saved'); renderTab(currentTab);
+
+    } else if (type === 'add-budget') {
+      const amt = parseFloat(document.getElementById('mf-bamount').value || 0);
+      if (!amt) { showToast('Enter budget amount', '⚠️'); return; }
+      const bud = {
+        id:       data?.id || nextId(allData.budgets),
+        category: document.getElementById('mf-bcat').value,
+        month:    document.getElementById('mf-bmonth').value,
+        amount:   amt
+      };
+      if (data?.id) {
+        allData.budgets = allData.budgets.map(b => b.id === data.id ? bud : b);
+      } else {
+        allData.budgets.push(bud);
+      }
+      saveData(); closeModalDirect(); showToast('Budget saved'); renderTab(currentTab);
+
+    } else if (type === 'set-fx') {
+      const rate = parseFloat(document.getElementById('mf-fx').value || 55.4);
+      if (rate > 0) {
+        fxRate = rate;
+        localStorage.setItem('finvault_fx', rate);
+        saveData(); closeModalDirect(); showToast('FX rate updated'); renderTab(currentTab);
+      }
     }
-    return;
-  }
+  });
 }
 
-// ========== DELETE HELPERS ==========
-function confirmDelete(itemType, id) {
-  closeModalDirect();
-  setTimeout(() => openModal('confirm-delete', { itemType, id }), 200);
-}
+// ============================================================
+//  RENDER FUNCTIONS
+// ============================================================
 
-function doDelete(itemType, id) {
-  if (itemType === 'account') {
-    allData.accounts = allData.accounts.filter(a => a.id !== id);
-    allData.transactions = allData.transactions.filter(t => t.account_id !== id);
-  } else if (itemType === 'loan') {
-    allData.loans = allData.loans.filter(l => l.id !== id);
-  } else if (itemType === 'transaction') {
-    allData.transactions = allData.transactions.filter(t => t.id !== id);
-  } else if (itemType === 'investment') {
-    allData.investments = allData.investments.filter(i => i.id !== id);
-  } else if (itemType === 'insurance') {
-    allData.insurances = allData.insurances.filter(i => i.id !== id);
-  } else if (itemType === 'budget') {
-    allData.budgets = allData.budgets.filter(b => b.id !== id);
-  }
-  saveData();
-  showToast('Deleted', 'success');
-  closeModalDirect();
-  renderCurrentTab();
-}
-
-function deleteTransaction(id) {
-  confirmDelete('transaction', id);
-}
-
-// ========== RENDER DISPATCH ==========
-function renderCurrentTab() {
-  switch(currentTab) {
+function renderTab(tab) {
+  switch (tab) {
     case 'home':   renderHome();   break;
     case 'banks':  renderBanks();  break;
     case 'cards':  renderCards();  break;
@@ -864,577 +575,634 @@ function renderCurrentTab() {
   }
 }
 
-// ========== HOME ==========
+// ---- HOME ----
 function renderHome() {
   const np = netPosition();
   const page = document.getElementById('page-home');
+  const altSym  = displayCurrency === 'INR' ? 'NZ$' : '₹';
+  const altVal  = displayCurrency === 'INR' ? (np.net / fxRate).toFixed(2) : (np.net * fxRate).toFixed(2);
+  const altCurr = displayCurrency === 'INR' ? 'NZD' : 'INR';
 
-  const secSym   = displayCurrency === 'INR' ? 'NZ$' : '₹';
-  const secVal   = displayCurrency === 'INR'
-    ? (np.net / fxRate).toFixed(2)
-    : (np.net * fxRate).toFixed(2);
-  const secLabel = displayCurrency === 'INR' ? 'NZD' : 'INR';
+  // Install banner
+  const installBanner = deferredInstallPrompt ? `
+    <div class="install-banner" onclick="installPWA()">
+      <div class="ib-icon">📲</div>
+      <div class="ib-text">
+        <div class="ib-title">Install Finance Vault</div>
+        Tap to install as an app on your device — works offline!
+      </div>
+      <button class="btn btn-sm btn-gold">Install</button>
+    </div>` : '';
 
-  // Monthly summary
-  const now = new Date();
-  const ym  = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-  const thisMonth = (allData.transactions || []).filter(t => (t.date || '').startsWith(ym));
-  const monthIncome  = thisMonth.filter(t => t.type === 'credit').reduce((s, t) => s + parseFloat(t.amount), 0);
-  const monthExpense = thisMonth.filter(t => t.type === 'debit').reduce((s, t) => s + parseFloat(t.amount), 0);
-
-  let html = `
-  <div class="hero-card">
-    <div class="hero-label">NET POSITION</div>
-    <div class="hero-amount mono">${fmt(np.net)}</div>
-    <div class="hero-sub mono">${secSym}${secVal} · ${secLabel}
-      &nbsp;·&nbsp; <span style="color:var(--text3);cursor:pointer;font-size:11px" onclick="openModal('fx-rate')">⚙️ 1 NZD = ₹${fxRate}</span>
+  page.innerHTML = `
+    ${installBanner}
+    <div class="hero-card">
+      <div class="hero-label">NET POSITION</div>
+      <div class="hero-amount mono">${fmt(np.net)}</div>
+      <div class="hero-sub mono">${altSym}${altVal} · ${altCurr} &nbsp;|&nbsp; FX: 1 NZD = ₹${fxRate}
+        <span style="cursor:pointer;margin-left:6px;color:var(--gold)" onclick="openModal('set-fx')" title="Edit FX rate">⚙️</span>
+      </div>
+      <div class="chips-row">
+        <span class="chip chip-green">💵 Cash ${fmt(np.cash)}</span>
+        <span class="chip chip-red">💳 CC Due ${fmt(np.ccExp)}</span>
+        <span class="chip chip-orange">💸 Owe ${fmt(np.owe)}</span>
+        <span class="chip chip-purple">🤲 Lent ${fmt(np.lent)}</span>
+        <span class="chip chip-blue">📈 Invest ${fmt(np.invest)}</span>
+      </div>
     </div>
-    <div class="chips-row">
-      <span class="chip chip-green">💵 Cash ${fmt(np.cash)}</span>
-      <span class="chip chip-red">💳 CC Due ${fmt(np.ccExp)}</span>
-      <span class="chip chip-orange">💸 Owe ${fmt(np.owe)}</span>
-      <span class="chip chip-purple">🤲 Lent ${fmt(np.lent)}</span>
-      ${np.invested > 0 ? `<span class="chip chip-teal">📈 Invested ${fmt(np.invested)}</span>` : ''}
-    </div>
-  </div>
 
-  <div class="stats-row">
-    <div class="stat-card">
-      <div class="stat-label">📅 This Month Income</div>
-      <div class="stat-value" style="color:var(--green)">${fmt(monthIncome)}</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">📅 This Month Expense</div>
-      <div class="stat-value" style="color:var(--red)">${fmt(monthExpense)}</div>
-    </div>
-  </div>
+    <div class="quick-actions">
+      <button class="btn btn-outline" onclick="openModal('add-account',{defaultType:'bank'})">➕ Account</button>
+      <button class="btn btn-outline" onclick="openModal('add-loan')">🤝 Loan</button>
+      <button class="btn btn-outline" onclick="openModal('add-transaction')">💸 Txn</button>
+      <button class="btn btn-outline" onclick="openModal('add-investment')">📈 Invest</button>
+    </div>`;
 
-  <div class="quick-actions">
-    <button class="btn btn-outline" onclick="openModal('add-account')">➕ Account</button>
-    <button class="btn btn-outline" onclick="openModal('add-loan')">🤝 Loan</button>
-    <button class="btn btn-outline" onclick="openModal('add-transaction')">💸 Txn</button>
-    <button class="btn btn-outline" onclick="openModal('add-investment')">📈 Invest</button>
-  </div>`;
+  // Summary Stats
+  const totalTxns = allData.transactions.length;
+  const thisMonth = new Date().toISOString().slice(0,7);
+  const monthTxns = allData.transactions.filter(t => (t.date||'').startsWith(thisMonth));
+  const monthDebit  = monthTxns.filter(t=>t.type==='debit').reduce((s,t)=>s+parseFloat(t.amount||0),0);
+  const monthCredit = monthTxns.filter(t=>t.type==='credit').reduce((s,t)=>s+parseFloat(t.amount||0),0);
 
-  // Bank accounts
+  page.innerHTML += `
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-label">This Month Spent</div>
+        <div class="stat-val" style="color:var(--red)">${fmt(monthDebit)}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">This Month Income</div>
+        <div class="stat-val" style="color:var(--green)">${fmt(monthCredit)}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Transactions</div>
+        <div class="stat-val">${totalTxns}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Accounts</div>
+        <div class="stat-val">${allData.accounts.length}</div>
+      </div>
+    </div>`;
+
+  // Bank Accounts
   const banks = (allData.accounts || []).filter(a => a.type === 'bank');
   if (banks.length > 0) {
-    html += '<div class="section-title">🏦 Bank Accounts</div>';
+    page.innerHTML += '<div class="section-title">🏦 Bank Accounts</div><div class="card" style="padding:8px 14px">';
     banks.forEach(a => {
-      const inrBal = toINR(a.balance || 0, a.currency);
-      html += `
-      <div class="list-item" onclick="openModal('edit-balance',{id:${a.id}})" style="cursor:pointer">
-        <div class="item-icon">${getAccountEmoji(a)}</div>
-        <div class="item-info">
-          <strong>${esc(a.name)}</strong>
-          <small>${a.currency} Account</small>
-        </div>
-        <span class="item-amount mono" style="color:var(--green)">${fmtPlain(inrBal)}</span>
-      </div>`;
+      const inrBal = toINR(parseFloat(a.balance || 0), a.currency);
+      page.innerHTML += `
+        <div class="list-item">
+          <div class="item-icon">${getAccountEmoji(a)}</div>
+          <div class="item-info">
+            <strong>${esc(a.name)}</strong>
+            <div class="item-meta"><span class="tag tag-${a.currency==='NZD'?'nzd':'inr'}">${a.currency}</span></div>
+          </div>
+          <span class="item-amount mono">${fmtPlain(inrBal)}</span>
+        </div>`;
     });
+    page.innerHTML += '</div>';
   }
 
-  // Credit cards
-  const ccs = (allData.accounts || []).filter(a => a.type === 'cc');
-  if (ccs.length > 0) {
-    html += '<div class="section-title">💳 Credit Cards</div>';
-    ccs.forEach(a => {
-      const inrExp = toINR(a.expense || 0, a.currency);
-      html += `
-      <div class="list-item" onclick="openModal('edit-balance',{id:${a.id}})" style="cursor:pointer">
-        <div class="item-icon">💳</div>
-        <div class="item-info">
-          <strong>${esc(a.name)}</strong>
-          <small>Due</small>
-        </div>
-        <span class="item-amount mono" style="color:var(--red)">${fmtPlain(inrExp)}</span>
-      </div>`;
-    });
-  }
-
-  // Recent transactions
+  // Recent Transactions
   const recent = (allData.transactions || []).slice(0, 8);
   if (recent.length > 0) {
-    html += '<div class="section-title">📋 Recent Transactions</div>';
+    page.innerHTML += '<div class="section-title">📋 Recent Transactions</div><div class="card" style="padding:8px 14px">';
     recent.forEach(t => {
-      const acc   = (allData.accounts || []).find(a => a.id == t.account_id);
-      const color = t.type === 'credit' ? 'var(--green)' : 'var(--red)';
-      const sign  = t.type === 'credit' ? '+' : '−';
-      html += `
-      <div class="list-item">
-        <div class="item-icon">${catEmoji(t.category)}</div>
-        <div class="item-info">
-          <strong>${esc(t.description)}</strong>
-          <small>${acc ? esc(acc.name) : 'Deleted'} · ${t.date}</small>
-        </div>
-        <span class="item-amount mono" style="color:${color}">${sign}${fmtPlain(parseFloat(t.amount))}</span>
-      </div>`;
+      const acc = (allData.accounts || []).find(a => a.id == t.account_id);
+      const isCredit = t.type === 'credit';
+      const sign  = isCredit ? '+' : '−';
+      const color = isCredit ? 'var(--green)' : 'var(--red)';
+      const icon  = getCategoryEmoji(t.category || 'Other');
+      page.innerHTML += `
+        <div class="list-item">
+          <div class="item-icon" style="background:${isCredit?'var(--green-dim)':'var(--red-dim)'}">${icon}</div>
+          <div class="item-info">
+            <strong>${esc(t.description || 'Transaction')}</strong>
+            <div class="item-meta">${acc ? esc(acc.name) : 'Unknown'} · ${t.date}</div>
+          </div>
+          <span class="item-amount mono" style="color:${color}">${sign}${fmt(parseFloat(t.amount||0))}</span>
+        </div>`;
     });
-    if ((allData.transactions || []).length > 8) {
-      html += `<div style="text-align:center;margin-top:10px">
-        <button class="btn btn-sm btn-outline" onclick="switchTab('txns')">View All Transactions →</button>
+    page.innerHTML += '</div>';
+  }
+
+  if (banks.length === 0 && recent.length === 0) {
+    page.innerHTML += `
+      <div class="empty-state">
+        <div class="empty-icon">🏦</div>
+        Welcome to Finance Vault!<br>Add your first account to get started.
       </div>`;
-    }
   }
-
-  if (banks.length === 0 && ccs.length === 0 && recent.length === 0) {
-    html += `<div class="empty-state">
-      <span class="empty-icon">💰</span>
-      Welcome to Finance Vault!<br>Add your first account or transaction to get started.
-    </div>`;
-  }
-
-  page.innerHTML = html;
 }
 
-// ========== BANKS ==========
+// ---- BANKS ----
 function renderBanks() {
-  const page  = document.getElementById('page-banks');
+  const page = document.getElementById('page-banks');
   const banks = (allData.accounts || []).filter(a => a.type === 'bank');
   let totalINR = 0;
-  banks.forEach(a => totalINR += toINR(a.balance || 0, a.currency));
+  banks.forEach(a => totalINR += toINR(parseFloat(a.balance || 0), a.currency));
 
-  let html = '';
+  let html = `
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div class="section-title" style="margin-top:4px">Bank Accounts</div>
+      <button class="btn btn-sm btn-gold" onclick="openModal('add-account',{defaultType:'bank'})">+ Add</button>
+    </div>`;
+
   if (banks.length === 0) {
-    html = `<div class="empty-state"><span class="empty-icon">🏦</span>No bank accounts yet.<br>Tap + to add one.</div>`;
+    html += '<div class="empty-state"><div class="empty-icon">🏦</div>No bank accounts yet</div>';
   } else {
-    html = `<div class="section-title">Bank Accounts</div>`;
     banks.forEach(a => {
-      const inrBal = toINR(a.balance || 0, a.currency);
+      const inrBal = toINR(parseFloat(a.balance || 0), a.currency);
       html += `
-      <div class="card" style="cursor:pointer" onclick="openModal('edit-balance',{id:${a.id}})">
-        <div style="display:flex;align-items:center;gap:12px">
-          <div class="item-icon" style="width:44px;height:44px;font-size:22px">${getAccountEmoji(a)}</div>
-          <div class="item-info">
-            <strong style="font-size:15px">${esc(a.name)}</strong>
-            <small>${a.currency} Savings Account</small>
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="item-icon" style="width:44px;height:44px;font-size:22px">${getAccountEmoji(a)}</div>
+            <div class="item-info">
+              <strong style="font-size:15px">${esc(a.name)}</strong>
+              <div class="item-meta"><span class="tag tag-bank">BANK</span> <span class="tag tag-${a.currency==='NZD'?'nzd':'inr'}">${a.currency}</span></div>
+            </div>
+            <div style="text-align:right">
+              <div class="mono" style="font-size:17px;font-weight:700">${fmtPlain(inrBal)}</div>
+              ${a.currency==='NZD'?`<div style="font-size:10px;color:var(--text3)">${a.currency} ${a.balance}</div>`:''}
+            </div>
           </div>
-          <div style="text-align:right">
-            <div class="mono" style="font-size:16px;font-weight:700;color:var(--green)">${fmtPlain(inrBal)}</div>
-            ${a.currency === 'NZD' ? `<div style="font-size:10px;color:var(--text3)">NZ$${parseFloat(a.balance||0).toFixed(2)}</div>` : ''}
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button class="btn btn-sm btn-outline" onclick="openModal('add-transaction')">+ Txn</button>
+            <button class="btn btn-sm btn-outline" onclick="editAccount(${a.id})">✏️ Edit</button>
+            <button class="btn btn-sm btn-outline" style="color:var(--red);border-color:var(--red-dim)" onclick="deleteAccount(${a.id})">🗑️</button>
           </div>
-        </div>
-      </div>`;
+        </div>`;
     });
-    html += `<div class="total-pill">🏦 Total Cash: <span class="mono">${fmtPlain(totalINR)}</span></div>`;
+    html += `<div class="total-pill">🏦 Total: <span class="mono">&nbsp;${fmtPlain(totalINR)}</span></div>`;
   }
   page.innerHTML = html;
 }
 
-// ========== CARDS ==========
+function editAccount(id) {
+  const acc = allData.accounts.find(a => a.id === id);
+  if (acc) openModal('add-account', acc);
+}
+
+function deleteAccount(id) {
+  if (!confirm('Delete this account? Related transactions will remain.')) return;
+  allData.accounts = allData.accounts.filter(a => a.id !== id);
+  saveData(); showToast('Account deleted', '🗑️'); renderTab(currentTab);
+}
+
+// ---- CARDS ----
 function renderCards() {
   const page = document.getElementById('page-cards');
-  const ccs  = (allData.accounts || []).filter(a => a.type === 'cc');
-  let totalDue = 0;
-  ccs.forEach(a => totalDue += toINR(a.expense || 0, a.currency));
+  const ccs = (allData.accounts || []).filter(a => a.type === 'cc');
+  let totalExp = 0;
+  ccs.forEach(a => totalExp += toINR(parseFloat(a.expense || 0), a.currency));
 
-  let html = '';
+  let html = `
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div class="section-title" style="margin-top:4px">Credit Cards</div>
+      <button class="btn btn-sm btn-gold" onclick="openModal('add-account',{defaultType:'cc'})">+ Add</button>
+    </div>`;
+
   if (ccs.length === 0) {
-    html = `<div class="empty-state"><span class="empty-icon">💳</span>No credit cards yet.<br>Tap + to add one.</div>`;
+    html += '<div class="empty-state"><div class="empty-icon">💳</div>No credit cards yet</div>';
   } else {
-    html = `<div class="section-title">Credit Cards</div>`;
     ccs.forEach(a => {
-      const inrExp   = toINR(a.expense || 0, a.currency);
-      const inrLimit = toINR(a.credit_limit || 0, a.currency);
+      const inrExp   = toINR(parseFloat(a.expense       || 0), a.currency);
+      const inrLimit = toINR(parseFloat(a.credit_limit  || 0), a.currency);
       const utilPct  = inrLimit > 0 ? Math.min(100, (inrExp / inrLimit) * 100) : 0;
       const utilColor = utilPct > 80 ? 'var(--red)' : utilPct > 50 ? 'var(--orange)' : 'var(--green)';
+
       html += `
-      <div class="card" style="cursor:pointer" onclick="openModal('edit-balance',{id:${a.id}})">
-        <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
-          <div class="item-icon" style="width:44px;height:44px;font-size:22px">💳</div>
-          <div class="item-info">
-            <strong style="font-size:15px">${esc(a.name)}</strong>
-            <small>${a.currency} Credit Card</small>
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+            <div class="item-icon" style="width:44px;height:44px;font-size:22px">💳</div>
+            <div class="item-info">
+              <strong style="font-size:15px">${esc(a.name)}</strong>
+              <div class="item-meta"><span class="tag tag-cc">CREDIT CARD</span> <span class="tag tag-${a.currency==='NZD'?'nzd':'inr'}">${a.currency}</span></div>
+            </div>
           </div>
-        </div>
-        <div style="display:flex;justify-content:space-between;margin-bottom:8px">
-          <div>
-            <div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.06em;font-weight:700">Outstanding</div>
-            <div class="mono" style="font-size:20px;font-weight:700;color:var(--red)">${fmtPlain(inrExp)}</div>
+          <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px">
+            <span style="color:var(--text2)">Outstanding</span>
+            <span class="mono" style="color:var(--red);font-weight:700">${fmtPlain(inrExp)}</span>
           </div>
-          ${inrLimit > 0 ? `<div style="text-align:right">
-            <div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.06em;font-weight:700">Credit Limit</div>
-            <div class="mono" style="font-size:14px;color:var(--text2)">${fmtPlain(inrLimit)}</div>
-          </div>` : ''}
-        </div>
-        ${inrLimit > 0 ? `
-        <div class="progress-bar">
-          <div class="progress-fill" style="width:${utilPct.toFixed(1)}%;background:${utilColor}"></div>
-        </div>
-        <div style="font-size:10px;color:${utilColor};margin-top:4px;font-weight:600">${utilPct.toFixed(0)}% utilised</div>` : ''}
-      </div>`;
+          <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px">
+            <span style="color:var(--text2)">Credit Limit</span>
+            <span class="mono" style="color:var(--green);font-weight:700">${fmtPlain(inrLimit)}</span>
+          </div>
+          ${inrLimit > 0 ? `
+          <div class="progress-bar">
+            <div class="progress-fill" style="width:${utilPct}%;background:${utilColor}"></div>
+          </div>
+          <div style="font-size:10px;color:var(--text3);text-align:right;margin-top:3px">${utilPct.toFixed(0)}% utilized</div>` : ''}
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button class="btn btn-sm btn-outline" onclick="editAccount(${a.id})">✏️ Edit</button>
+            <button class="btn btn-sm btn-outline" style="color:var(--red);border-color:var(--red-dim)" onclick="deleteAccount(${a.id})">🗑️</button>
+          </div>
+        </div>`;
     });
-    html += `<div class="total-pill" style="background:var(--red-dim);color:var(--red)">💳 Total Due: <span class="mono">${fmtPlain(totalDue)}</span></div>`;
+    html += `<div class="total-pill" style="background:var(--red-dim);color:var(--red)">💳 Total Due: <span class="mono">&nbsp;${fmtPlain(totalExp)}</span></div>`;
   }
   page.innerHTML = html;
 }
 
-// ========== LOANS ==========
+// ---- LOANS ----
 function renderLoans() {
-  const page  = document.getElementById('page-loans');
+  const page = document.getElementById('page-loans');
   const loans = allData.loans || [];
-  let oweTotal = 0, lentTotal = 0;
-  loans.forEach(l => {
-    if (l.loan_type === 'owed') oweTotal  += toINR(l.outstanding || 0, l.currency);
-    else                        lentTotal += toINR(l.outstanding || 0, l.currency);
-  });
+  const owed = loans.filter(l => l.loan_type === 'owed');
+  const lent = loans.filter(l => l.loan_type === 'lent');
+  const totalOwed = owed.reduce((s,l) => s + toINR(parseFloat(l.outstanding||0), l.currency), 0);
+  const totalLent = lent.reduce((s,l) => s + toINR(parseFloat(l.outstanding||0), l.currency), 0);
 
-  let html = '';
+  let html = `
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div class="section-title" style="margin-top:4px">Loans & Dues</div>
+      <button class="btn btn-sm btn-gold" onclick="openModal('add-loan')">+ Add</button>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-label">💸 I Owe</div>
+        <div class="stat-val" style="color:var(--orange)">${fmt(totalOwed)}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">🤲 I Lent</div>
+        <div class="stat-val" style="color:var(--purple)">${fmt(totalLent)}</div>
+      </div>
+    </div>`;
+
   if (loans.length === 0) {
-    html = `<div class="empty-state"><span class="empty-icon">🤝</span>No loans tracked yet.<br>Tap + to add one.</div>`;
+    html += '<div class="empty-state"><div class="empty-icon">🤝</div>No loans yet</div>';
   } else {
-    const owed = loans.filter(l => l.loan_type === 'owed');
-    const lent = loans.filter(l => l.loan_type === 'lent');
-
     if (owed.length > 0) {
       html += '<div class="section-title">💸 I Owe</div>';
-      owed.forEach(l => {
-        const inrOut = toINR(l.outstanding || 0, l.currency);
-        const pct    = l.principal > 0 ? Math.min(100, ((l.principal - l.outstanding) / l.principal) * 100) : 0;
-        html += `
-        <div class="card" style="cursor:pointer" onclick="openModal('edit-loan',{id:${l.id}})">
-          <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
-            <div class="item-icon" style="width:44px;height:44px;font-size:22px">💸</div>
-            <div class="item-info">
-              <strong style="font-size:15px">${esc(l.name)}</strong>
-              ${l.rate > 0 ? `<small>${l.rate}% p.a. · EMI ${fmtPlain(toINR(l.emi||0, l.currency))}/mo</small>` : '<small>No interest</small>'}
-            </div>
-            <div class="mono" style="font-size:16px;font-weight:700;color:var(--orange)">${fmtPlain(inrOut)}</div>
-          </div>
-          ${l.principal > 0 ? `
-          <div class="progress-bar">
-            <div class="progress-fill" style="width:${pct.toFixed(1)}%;background:var(--green)"></div>
-          </div>
-          <div style="font-size:10px;color:var(--text2);margin-top:4px">${pct.toFixed(0)}% repaid of ${fmtPlain(toINR(l.principal,l.currency))}</div>` : ''}
-          ${l.notes ? `<div style="font-size:11px;color:var(--text3);margin-top:6px">📝 ${esc(l.notes)}</div>` : ''}
-        </div>`;
-      });
+      owed.forEach(l => html += loanCard(l));
     }
-
     if (lent.length > 0) {
       html += '<div class="section-title">🤲 I Lent</div>';
-      lent.forEach(l => {
-        const inrOut = toINR(l.outstanding || 0, l.currency);
-        html += `
-        <div class="card" style="cursor:pointer" onclick="openModal('edit-loan',{id:${l.id}})">
-          <div style="display:flex;align-items:center;gap:12px">
-            <div class="item-icon" style="width:44px;height:44px;font-size:22px">🤲</div>
-            <div class="item-info">
-              <strong style="font-size:15px">${esc(l.name)}</strong>
-              ${l.rate > 0 ? `<small>${l.rate}% p.a.</small>` : ''}
-            </div>
-            <div class="mono" style="font-size:16px;font-weight:700;color:var(--purple)">${fmtPlain(inrOut)}</div>
-          </div>
-          ${l.notes ? `<div style="font-size:11px;color:var(--text3);margin-top:8px">📝 ${esc(l.notes)}</div>` : ''}
-        </div>`;
-      });
+      lent.forEach(l => html += loanCard(l));
     }
-
-    html += `
-    <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap">
-      ${oweTotal > 0 ? `<div class="total-pill" style="background:var(--orange-dim);color:var(--orange)">💸 Total Owed: <span class="mono">${fmtPlain(oweTotal)}</span></div>` : ''}
-      ${lentTotal > 0 ? `<div class="total-pill" style="background:var(--purple-dim);color:var(--purple)">🤲 Total Lent: <span class="mono">${fmtPlain(lentTotal)}</span></div>` : ''}
-    </div>`;
   }
   page.innerHTML = html;
 }
 
-// ========== INVESTMENTS ==========
+function loanCard(l) {
+  const inrOut  = toINR(parseFloat(l.outstanding || 0), l.currency);
+  const inrPrin = toINR(parseFloat(l.principal    || 0), l.currency);
+  const paidPct = inrPrin > 0 ? Math.min(100, ((inrPrin - inrOut) / inrPrin) * 100) : 0;
+  const isOwed  = l.loan_type === 'owed';
+
+  return `
+    <div class="card">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+        <div class="item-icon" style="font-size:22px">${isOwed ? '💸' : '🤲'}</div>
+        <div class="item-info">
+          <strong>${esc(l.name)}</strong>
+          <div class="item-meta">
+            <span class="chip chip-${isOwed?'orange':'purple'}" style="font-size:10px;padding:2px 8px">${isOwed?'I Owe':'I Lent'}</span>
+            &nbsp;<span class="tag tag-${l.currency==='NZD'?'nzd':'inr'}">${l.currency}</span>
+          </div>
+        </div>
+        <div class="mono" style="font-size:17px;font-weight:700;color:${isOwed?'var(--orange)':'var(--purple)'}">${fmtPlain(inrOut)}</div>
+      </div>
+      ${l.rate > 0 || l.emi > 0 ? `
+      <div style="display:flex;gap:16px;font-size:12px;color:var(--text2);margin-bottom:10px">
+        ${l.rate > 0 ? `<span>📊 ${l.rate}% p.a.</span>` : ''}
+        ${l.emi  > 0 ? `<span>📅 EMI: ${fmtRaw(toDisplay(toINR(l.emi, l.currency)))}/mo</span>` : ''}
+        ${l.notes ? `<span>📝 ${esc(l.notes)}</span>` : ''}
+      </div>` : ''}
+      ${inrPrin > 0 ? `
+      <div class="progress-bar">
+        <div class="progress-fill" style="width:${paidPct}%;background:var(--green)"></div>
+      </div>
+      <div style="font-size:10px;color:var(--text3);text-align:right;margin-top:3px">${paidPct.toFixed(0)}% paid off</div>` : ''}
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn btn-sm btn-outline" onclick="editLoan(${l.id})">✏️ Edit</button>
+        <button class="btn btn-sm btn-outline" style="color:var(--red);border-color:var(--red-dim)" onclick="deleteLoan(${l.id})">🗑️</button>
+      </div>
+    </div>`;
+}
+
+function editLoan(id) {
+  const loan = allData.loans.find(l => l.id === id);
+  if (loan) openModal('add-loan', loan);
+}
+
+function deleteLoan(id) {
+  if (!confirm('Delete this loan?')) return;
+  allData.loans = allData.loans.filter(l => l.id !== id);
+  saveData(); showToast('Loan deleted', '🗑️'); renderTab(currentTab);
+}
+
+// ---- INVESTMENTS ----
 function renderInvest() {
   const page = document.getElementById('page-invest');
   const invs = allData.investments || [];
-  let totalInvested = 0, totalCurrent = 0;
-  invs.forEach(i => {
-    totalInvested += toINR(i.invested || 0, i.currency || 'INR');
-    totalCurrent  += toINR(i.current_value || i.invested || 0, i.currency || 'INR');
-  });
-  const gainLoss = totalCurrent - totalInvested;
-  const gainPct  = totalInvested > 0 ? ((gainLoss / totalInvested) * 100) : 0;
+  const totalInvested = invs.reduce((s,i) => s + toINR(parseFloat(i.invested||0), i.currency||'INR'), 0);
+  const totalCurrent  = invs.reduce((s,i) => s + toINR(parseFloat(i.current_value||0), i.currency||'INR'), 0);
+  const totalGain     = totalCurrent - totalInvested;
+  const gainPct       = totalInvested > 0 ? ((totalGain / totalInvested) * 100).toFixed(2) : 0;
+  const isGain        = totalGain >= 0;
 
-  let html = '';
+  let html = `
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div class="section-title" style="margin-top:4px">Investments</div>
+      <button class="btn btn-sm btn-gold" onclick="openModal('add-investment')">+ Add</button>
+    </div>`;
+
   if (invs.length > 0) {
     html += `
-    <div class="hero-card" style="margin-bottom:14px">
-      <div class="hero-label">PORTFOLIO VALUE</div>
-      <div class="hero-amount mono">${fmt(totalCurrent)}</div>
-      <div class="hero-sub mono">Invested: ${fmt(totalInvested)}</div>
-      <div class="chips-row">
-        <span class="chip ${gainLoss >= 0 ? 'chip-green' : 'chip-red'}">${gainLoss >= 0 ? '📈' : '📉'} ${gainLoss >= 0 ? '+' : ''}${fmt(gainLoss)} (${gainPct.toFixed(2)}%)</span>
-      </div>
-    </div>`;
+      <div class="hero-card" style="margin-bottom:12px">
+        <div class="hero-label">PORTFOLIO VALUE</div>
+        <div class="hero-amount mono">${fmt(totalCurrent)}</div>
+        <div class="hero-sub mono">Invested: ${fmt(totalInvested)}</div>
+        <div class="chips-row">
+          <span class="chip chip-${isGain?'green':'red'}">${isGain?'📈':'📉'} ${isGain?'+':''}${fmt(totalGain)} (${gainPct}%)</span>
+        </div>
+      </div>`;
   }
 
-  // Group by type
-  const byType = {};
-  invs.forEach(i => {
-    if (!byType[i.inv_type]) byType[i.inv_type] = [];
-    byType[i.inv_type].push(i);
-  });
-
-  if (Object.keys(byType).length === 0) {
-    html += `<div class="empty-state"><span class="empty-icon">📈</span>No investments yet.<br>Tap + to add one.</div>`;
+  if (invs.length === 0) {
+    html += '<div class="empty-state"><div class="empty-icon">📈</div>No investments yet</div>';
   } else {
-    Object.keys(byType).forEach(type => {
-      html += `<div class="section-title">${getInvEmoji(type)} ${type}</div>`;
-      byType[type].forEach(i => {
-        const inrInv = toINR(i.invested || 0, i.currency || 'INR');
-        const inrCur = toINR(i.current_value || i.invested || 0, i.currency || 'INR');
-        const gl     = inrCur - inrInv;
-        const glPct  = inrInv > 0 ? ((gl / inrInv) * 100) : 0;
-        const glColor = gl >= 0 ? 'var(--green)' : 'var(--red)';
+    // Group by type
+    const types = [...new Set(invs.map(i => i.inv_type))];
+    types.forEach(type => {
+      const group = invs.filter(i => i.inv_type === type);
+      html += `<div class="section-title">${getInvestEmoji(type)} ${type}</div>`;
+      group.forEach(i => {
+        const invested = toINR(parseFloat(i.invested||0), i.currency||'INR');
+        const current  = toINR(parseFloat(i.current_value||0), i.currency||'INR');
+        const gain     = current - invested;
+        const isG      = gain >= 0;
+        const gPct     = invested > 0 ? ((gain/invested)*100).toFixed(1) : '0.0';
+
         html += `
-        <div class="card" style="cursor:pointer" onclick="openModal('edit-investment',{id:${i.id}})">
-          <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">
-            <div class="item-info">
-              <strong style="font-size:14px">${esc(i.name)}</strong>
-              ${i.units ? `<small>${i.units} units</small>` : ''}
+          <div class="inv-card">
+            <div class="inv-header">
+              <div>
+                <div class="inv-name">${esc(i.name)}</div>
+                <div class="inv-type">${i.platform ? esc(i.platform) : i.inv_type}</div>
+              </div>
+              <span class="chip chip-${isG?'green':'red'}" style="font-size:11px">${isG?'+':''}${gPct}%</span>
             </div>
-            <div style="text-align:right">
-              <div class="mono" style="font-size:15px;font-weight:700">${fmt(inrCur)}</div>
-              <div style="font-size:11px;color:${glColor};font-weight:600">${gl >= 0 ? '+' : ''}${fmt(gl)} (${glPct.toFixed(1)}%)</div>
+            <div class="inv-row">
+              <span>Invested</span><span class="inv-val">${fmtPlain(invested)}</span>
             </div>
-          </div>
-          ${i.notes ? `<div style="font-size:11px;color:var(--text3)">📝 ${esc(i.notes)}</div>` : ''}
-        </div>`;
+            <div class="inv-row">
+              <span>Current Value</span>
+              <span class="inv-val" style="color:${isG?'var(--green)':'var(--red)'}">${fmtPlain(current)}</span>
+            </div>
+            <div class="inv-row">
+              <span>Gain / Loss</span>
+              <span class="inv-val" style="color:${isG?'var(--green)':'var(--red)'}">${isG?'+':''}${fmt(gain)}</span>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button class="btn btn-sm btn-outline" onclick="editInvestment(${i.id})">✏️ Edit</button>
+              <button class="btn btn-sm btn-outline" style="color:var(--red);border-color:var(--red-dim)" onclick="deleteInvestment(${i.id})">🗑️</button>
+            </div>
+          </div>`;
       });
     });
-    html += `
-    <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap">
-      <div class="total-pill" style="background:var(--teal-dim);color:var(--teal)">📈 Portfolio: <span class="mono">${fmtPlain(totalCurrent)}</span></div>
-      <div class="total-pill" style="background:${gainLoss>=0?'var(--green-dim)':'var(--red-dim)'};color:${gainLoss>=0?'var(--green)':'var(--red)'}">
-        ${gainLoss >= 0 ? '📈' : '📉'} P&L: <span class="mono">${gainLoss>=0?'+':''}${fmtPlain(gainLoss)}</span>
-      </div>
-    </div>`;
   }
   page.innerHTML = html;
 }
 
-// ========== INSURANCE ==========
+function editInvestment(id) {
+  const inv = allData.investments.find(i => i.id === id);
+  if (inv) openModal('add-investment', inv);
+}
+
+function deleteInvestment(id) {
+  if (!confirm('Delete this investment?')) return;
+  allData.investments = allData.investments.filter(i => i.id !== id);
+  saveData(); showToast('Investment deleted', '🗑️'); renderTab(currentTab);
+}
+
+// ---- INSURANCE ----
 function renderInsure() {
   const page = document.getElementById('page-insure');
-  const inss = allData.insurances || [];
+  const ins = allData.insurances || [];
+  const totalPremium   = ins.reduce((s,i) => s + parseFloat(i.premium||0), 0);
+  const totalSumAssured = ins.reduce((s,i) => s + parseFloat(i.sum_assured||0), 0);
+  const insIcons = { Life:'🧬', Health:'🏥', Vehicle:'🚗', Term:'📋', ULIP:'📊', Home:'🏠', Travel:'✈️', Other:'🛡️' };
 
-  let html = '';
-  if (inss.length === 0) {
-    html = `<div class="empty-state"><span class="empty-icon">🛡️</span>No insurance policies yet.<br>Tap + to add one.</div>`;
-  } else {
-    let yearlyTotal = 0;
-    inss.forEach(i => {
-      const mult = i.frequency === 'Monthly' ? 12 : i.frequency === 'Quarterly' ? 4 : 1;
-      yearlyTotal += parseFloat(i.premium || 0) * mult;
-    });
-
-    html = `
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-label">🛡️ Policies</div>
-        <div class="stat-value">${inss.length}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">💸 Yearly Premium</div>
-        <div class="stat-value" style="color:var(--orange);font-size:16px">₹${yearlyTotal.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')}</div>
-      </div>
+  let html = `
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div class="section-title" style="margin-top:4px">Insurance</div>
+      <button class="btn btn-sm btn-gold" onclick="openModal('add-insurance')">+ Add</button>
     </div>`;
 
-    html += '<div class="section-title">🛡️ All Policies</div>';
-    inss.forEach(i => {
-      const daysLeft = i.next_due
-        ? Math.ceil((new Date(i.next_due) - new Date()) / 86400000)
-        : null;
-      const dueColor = daysLeft !== null
-        ? (daysLeft <= 7 ? 'var(--red)' : daysLeft <= 30 ? 'var(--orange)' : 'var(--green)')
-        : 'var(--text3)';
-      html += `
-      <div class="card" style="cursor:pointer" onclick="openModal('edit-insurance',{id:${i.id}})">
-        <div style="display:flex;align-items:center;gap:12px">
-          <div class="item-icon" style="width:44px;height:44px;font-size:22px">${getInsEmoji(i.ins_type)}</div>
-          <div class="item-info">
-            <strong style="font-size:14px">${esc(i.name)}</strong>
-            <small>${i.ins_type} · ${i.frequency}</small>
-          </div>
-          <div style="text-align:right">
-            <div class="mono" style="font-size:14px;font-weight:700">₹${parseFloat(i.premium||0).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')}</div>
-            ${daysLeft !== null ? `<div style="font-size:10px;font-weight:700;color:${dueColor}">
-              ${daysLeft < 0 ? '⚠️ Overdue' : daysLeft === 0 ? '⚠️ Due today' : `Due in ${daysLeft}d`}
-            </div>` : ''}
-          </div>
+  if (ins.length > 0) {
+    html += `
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-label">Annual Premium</div>
+          <div class="stat-val" style="color:var(--orange)">₹${totalPremium.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')}</div>
         </div>
-        ${i.coverage > 0 ? `<div style="font-size:11px;color:var(--text2);margin-top:8px">Coverage: ₹${parseFloat(i.coverage).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')}</div>` : ''}
-        ${i.notes ? `<div style="font-size:11px;color:var(--text3);margin-top:4px">📝 ${esc(i.notes)}</div>` : ''}
+        <div class="stat-card">
+          <div class="stat-label">Total Cover</div>
+          <div class="stat-val" style="color:var(--green)">${fmt(totalSumAssured)}</div>
+        </div>
       </div>`;
+  }
+
+  if (ins.length === 0) {
+    html += '<div class="empty-state"><div class="empty-icon">🛡️</div>No insurance policies yet</div>';
+  } else {
+    ins.forEach(i => {
+      const daysLeft = i.due_date ? Math.ceil((new Date(i.due_date) - new Date()) / 86400000) : null;
+      const dueSoon  = daysLeft !== null && daysLeft <= 30;
+      html += `
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+            <div class="item-icon" style="font-size:22px">${insIcons[i.ins_type] || '🛡️'}</div>
+            <div class="item-info">
+              <strong>${esc(i.name)}</strong>
+              <div class="item-meta">${esc(i.insurer||'')} · <span class="chip chip-blue" style="font-size:10px;padding:1px 7px">${i.ins_type}</span></div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;margin-bottom:10px">
+            <div><span style="color:var(--text2)">Sum Assured</span><br>
+              <span class="mono" style="color:var(--green);font-weight:700">${fmtRaw(toDisplay(parseFloat(i.sum_assured||0)))}</span></div>
+            <div><span style="color:var(--text2)">Annual Premium</span><br>
+              <span class="mono" style="color:var(--orange);font-weight:700">${fmtRaw(toDisplay(parseFloat(i.premium||0)))}</span></div>
+          </div>
+          ${i.due_date ? `<div style="font-size:12px;color:${dueSoon?'var(--red)':'var(--text2)'}">
+            📅 Next Due: ${i.due_date}${daysLeft !== null ? ` (${daysLeft > 0 ? daysLeft + ' days' : 'TODAY'})` : ''}</div>` : ''}
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button class="btn btn-sm btn-outline" onclick="editInsurance(${i.id})">✏️ Edit</button>
+            <button class="btn btn-sm btn-outline" style="color:var(--red);border-color:var(--red-dim)" onclick="deleteInsurance(${i.id})">🗑️</button>
+          </div>
+        </div>`;
     });
   }
   page.innerHTML = html;
 }
 
-// ========== TRANSACTIONS ==========
+function editInsurance(id) {
+  const ins = allData.insurances.find(i => i.id === id);
+  if (ins) openModal('add-insurance', ins);
+}
+
+function deleteInsurance(id) {
+  if (!confirm('Delete this policy?')) return;
+  allData.insurances = allData.insurances.filter(i => i.id !== id);
+  saveData(); showToast('Insurance deleted', '🗑️'); renderTab(currentTab);
+}
+
+// ---- TRANSACTIONS ----
+let txnSearchQuery = '';
+let txnFilterType = 'all';
+
 function renderTxns() {
   const page = document.getElementById('page-txns');
-  let txns = allData.transactions || [];
+  let txns = [...(allData.transactions || [])];
 
-  // Filter
-  if (txnFilter !== 'all') txns = txns.filter(t => t.type === txnFilter || t.category === txnFilter);
-  if (txnSearch) {
-    const q = txnSearch.toLowerCase();
+  // Apply search
+  if (txnSearchQuery) {
+    const q = txnSearchQuery.toLowerCase();
     txns = txns.filter(t =>
-      (t.description || '').toLowerCase().includes(q) ||
-      (t.category    || '').toLowerCase().includes(q)
+      (t.description||'').toLowerCase().includes(q) ||
+      (t.category||'').toLowerCase().includes(q)
     );
   }
 
+  // Apply filter
+  if (txnFilterType !== 'all') txns = txns.filter(t => t.type === txnFilterType);
+
+  const totalDebit  = txns.filter(t=>t.type==='debit').reduce((s,t)=>s+parseFloat(t.amount||0),0);
+  const totalCredit = txns.filter(t=>t.type==='credit').reduce((s,t)=>s+parseFloat(t.amount||0),0);
+
   let html = `
-  <div class="search-wrap">
-    <input class="search-input" id="txnSearchInput" placeholder="Search transactions…" value="${esc(txnSearch)}" oninput="setTxnSearch(this.value)">
-    <span class="search-icon">🔍</span>
-  </div>
-  <div class="filter-row">
-    <button class="filter-chip ${txnFilter==='all'?'active':''}" onclick="setTxnFilter('all')">All</button>
-    <button class="filter-chip ${txnFilter==='credit'?'active':''}" onclick="setTxnFilter('credit')">🟢 Income</button>
-    <button class="filter-chip ${txnFilter==='debit'?'active':''}" onclick="setTxnFilter('debit')">🔴 Expense</button>
-    ${TXN_CATEGORIES.slice(0,6).map(c =>
-      `<button class="filter-chip ${txnFilter===c.label?'active':''}" onclick="setTxnFilter('${c.label}')">${c.emoji} ${c.label}</button>`
-    ).join('')}
-  </div>`;
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div class="section-title" style="margin-top:4px">Transactions</div>
+      <button class="btn btn-sm btn-gold" onclick="openModal('add-transaction')">+ Add</button>
+    </div>
+    <div class="search-bar">
+      <span>🔍</span>
+      <input id="txn-search" placeholder="Search transactions..." value="${esc(txnSearchQuery)}"
+        oninput="txnSearchQuery=this.value;renderTxns()">
+    </div>
+    <div class="seg-control" style="margin-bottom:12px" id="txn-filter-seg">
+      <span class="seg-btn ${txnFilterType==='all'?'active':''}" data-val="all" onclick="txnFilterType='all';renderTxns()">All</span>
+      <span class="seg-btn ${txnFilterType==='debit'?'active':''}" data-val="debit" onclick="txnFilterType='debit';renderTxns()">🔴 Debits</span>
+      <span class="seg-btn ${txnFilterType==='credit'?'active':''}" data-val="credit" onclick="txnFilterType='credit';renderTxns()">🟢 Credits</span>
+    </div>
+    <div class="stat-grid" style="margin-bottom:12px">
+      <div class="stat-card"><div class="stat-label">Total Debit</div>
+        <div class="stat-val" style="color:var(--red)">${fmt(totalDebit)}</div></div>
+      <div class="stat-card"><div class="stat-label">Total Credit</div>
+        <div class="stat-val" style="color:var(--green)">${fmt(totalCredit)}</div></div>
+    </div>`;
 
   if (txns.length === 0) {
-    html += `<div class="empty-state"><span class="empty-icon">📋</span>No transactions found.</div>`;
+    html += '<div class="empty-state"><div class="empty-icon">📋</div>No transactions found</div>';
   } else {
     // Group by date
-    const byDate = {};
+    const grouped = {};
     txns.forEach(t => {
       const d = t.date || 'Unknown';
-      if (!byDate[d]) byDate[d] = [];
-      byDate[d].push(t);
+      if (!grouped[d]) grouped[d] = [];
+      grouped[d].push(t);
     });
-
-    Object.keys(byDate).sort((a,b) => b.localeCompare(a)).forEach(date => {
-      const dayTxns  = byDate[date];
-      const dayTotal = dayTxns.reduce((s, t) => s + (t.type === 'credit' ? parseFloat(t.amount) : -parseFloat(t.amount)), 0);
-      const dayColor = dayTotal >= 0 ? 'var(--green)' : 'var(--red)';
-      const formattedDate = new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
-
-      html += `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0 6px">
-        <div style="font-size:11px;font-weight:700;color:var(--text2);letter-spacing:.06em;text-transform:uppercase">${formattedDate}</div>
-        <div style="font-size:12px;font-weight:700;color:${dayColor};font-family:'JetBrains Mono',monospace">${dayTotal >= 0 ? '+' : ''}${fmtPlain(dayTotal)}</div>
-      </div>`;
-
-      dayTxns.forEach(t => {
-        const acc   = (allData.accounts || []).find(a => a.id == t.account_id);
-        const color = t.type === 'credit' ? 'var(--green)' : 'var(--red)';
-        const sign  = t.type === 'credit' ? '+' : '−';
+    Object.keys(grouped).sort((a,b)=>b.localeCompare(a)).forEach(date => {
+      html += `<div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:.06em;text-transform:uppercase;padding:10px 0 4px">${date}</div>
+               <div class="card" style="padding:8px 14px">`;
+      grouped[date].forEach(t => {
+        const acc     = (allData.accounts||[]).find(a => a.id == t.account_id);
+        const isCredit = t.type === 'credit';
+        const sign    = isCredit ? '+' : '−';
+        const color   = isCredit ? 'var(--green)' : 'var(--red)';
+        const icon    = getCategoryEmoji(t.category||'Other');
         html += `
-        <div class="list-item">
-          <div class="item-icon">${catEmoji(t.category)}</div>
-          <div class="item-info">
-            <strong>${esc(t.description)}</strong>
-            <small>${t.category || 'Other'} · ${acc ? esc(acc.name) : 'Deleted account'}</small>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px">
-            <span class="item-amount mono" style="color:${color}">${sign}${fmtPlain(parseFloat(t.amount))}</span>
-            <button class="btn btn-sm" style="background:transparent;color:var(--text3);padding:4px;border-radius:6px" onclick="deleteTransaction(${t.id})" title="Delete">🗑️</button>
-          </div>
-        </div>`;
+          <div class="list-item">
+            <div class="item-icon" style="background:${isCredit?'var(--green-dim)':'var(--red-dim)'}">${icon}</div>
+            <div class="item-info">
+              <strong>${esc(t.description||'Transaction')}</strong>
+              <div class="item-meta">${acc?esc(acc.name):'Deleted'} · ${t.category||'Other'}</div>
+            </div>
+            <div style="text-align:right">
+              <div class="mono" style="color:${color};font-weight:700">${sign}${fmt(parseFloat(t.amount||0))}</div>
+              <button class="btn btn-sm" style="padding:2px 8px;font-size:10px;color:var(--red);background:transparent;border:none;cursor:pointer" onclick="deleteTxn(${t.id})">🗑️</button>
+            </div>
+          </div>`;
       });
+      html += '</div>';
     });
   }
-
   page.innerHTML = html;
 }
 
-function setTxnFilter(f) { txnFilter = f; renderTxns(); }
-function setTxnSearch(v) { txnSearch = v; renderTxns(); }
+function deleteTxn(id) {
+  if (!confirm('Delete this transaction?')) return;
+  allData.transactions = allData.transactions.filter(t => t.id !== id);
+  saveData(); showToast('Transaction deleted', '🗑️'); renderTxns();
+}
 
-// ========== BUDGET ==========
+// ---- BUDGET ----
 function renderBudget() {
-  const page    = document.getElementById('page-budget');
-  const budgets = allData.budgets || [];
+  const page = document.getElementById('page-budget');
+  const thisMonth = new Date().toISOString().slice(0,7);
+  const monthBudgets = (allData.budgets||[]).filter(b => b.month === thisMonth);
+  const monthTxns = (allData.transactions||[]).filter(t => (t.date||'').startsWith(thisMonth) && t.type === 'debit');
 
-  // Current month spend per category
-  const now = new Date();
-  const ym  = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-  const thisMonth = (allData.transactions || []).filter(t => (t.date || '').startsWith(ym) && t.type === 'debit');
-  const spendBycat = {};
-  thisMonth.forEach(t => {
-    const cat = t.category || 'Other';
-    spendBycat[cat] = (spendBycat[cat] || 0) + parseFloat(t.amount);
-  });
-
-  const totalBudget = budgets.reduce((s, b) => s + parseFloat(b.monthly_limit || 0), 0);
-  const totalSpent  = budgets.reduce((s, b) => s + (spendBycat[b.category] || 0), 0);
-  const totalPct    = totalBudget > 0 ? Math.min(100, (totalSpent / totalBudget) * 100) : 0;
-
-  let html = '';
-
-  if (budgets.length > 0) {
-    html += `
-    <div class="hero-card" style="margin-bottom:14px">
-      <div class="hero-label">MONTHLY BUDGET</div>
-      <div class="hero-amount mono">₹${totalBudget.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')}</div>
-      <div class="hero-sub mono">Spent ₹${totalSpent.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')} (${totalPct.toFixed(0)}%)</div>
-      <div class="progress-bar" style="height:8px;margin-top:4px">
-        <div class="progress-fill" style="width:${totalPct}%;background:${totalPct>90?'var(--red)':totalPct>70?'var(--orange)':'var(--gold)'}"></div>
-      </div>
+  let html = `
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div class="section-title" style="margin-top:4px">Budget — ${new Date().toLocaleString('default',{month:'long',year:'numeric'})}</div>
+      <button class="btn btn-sm btn-gold" onclick="openModal('add-budget')">+ Add</button>
     </div>`;
-  }
 
-  html += `
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-    <div class="section-title" style="margin:0">🎯 Budget Categories</div>
-    <button class="btn btn-sm btn-gold" onclick="openModal('add-budget')">+ Add</button>
-  </div>`;
+  const totalBudgeted = monthBudgets.reduce((s,b) => s + parseFloat(b.amount||0), 0);
+  const totalSpent    = monthTxns.reduce((s,t) => s + parseFloat(t.amount||0), 0);
+  const remaining     = totalBudgeted - totalSpent;
 
-  if (budgets.length === 0) {
-    html += `<div class="empty-state"><span class="empty-icon">🎯</span>No budgets set.<br>Add category limits to track your spending.</div>`;
-  } else {
-    budgets.forEach(b => {
-      const spent  = spendBycat[b.category] || 0;
-      const limit  = parseFloat(b.monthly_limit || 1);
-      const pct    = Math.min(100, (spent / limit) * 100);
-      const rem    = limit - spent;
+  if (monthBudgets.length > 0) {
+    html += `
+      <div class="stat-grid">
+        <div class="stat-card"><div class="stat-label">Budgeted</div>
+          <div class="stat-val" style="color:var(--gold)">${fmt(totalBudgeted)}</div></div>
+        <div class="stat-card"><div class="stat-label">Spent</div>
+          <div class="stat-val" style="color:var(--red)">${fmt(totalSpent)}</div></div>
+        <div class="stat-card"><div class="stat-label">Remaining</div>
+          <div class="stat-val" style="color:${remaining>=0?'var(--green)':'var(--red)'}">${fmt(remaining)}</div></div>
+        <div class="stat-card"><div class="stat-label">% Used</div>
+          <div class="stat-val" style="color:${totalBudgeted>0&&totalSpent/totalBudgeted>0.8?'var(--red)':'var(--text)'}">${totalBudgeted>0?((totalSpent/totalBudgeted)*100).toFixed(0):0}%</div></div>
+      </div>`;
+
+    monthBudgets.forEach(b => {
+      const catSpent = monthTxns.filter(t => t.category === b.category).reduce((s,t) => s+parseFloat(t.amount||0), 0);
+      const pct      = b.amount > 0 ? Math.min(100, (catSpent / b.amount) * 100) : 0;
       const barColor = pct > 90 ? 'var(--red)' : pct > 70 ? 'var(--orange)' : 'var(--green)';
       html += `
-      <div class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-          <div style="display:flex;align-items:center;gap:8px">
-            <span style="font-size:20px">${catEmoji(b.category)}</span>
-            <strong>${esc(b.category)}</strong>
+        <div class="card">
+          <div class="budget-row">
+            <span class="budget-name">${getCategoryEmoji(b.category)} ${b.category}</span>
+            <span class="budget-nums">${fmt(catSpent)} / ${fmt(parseFloat(b.amount))}</span>
           </div>
-          <div style="display:flex;align-items:center;gap:10px">
-            <span class="mono" style="font-size:13px;color:var(--text2)">₹${limit.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')}</span>
-            <button class="btn btn-sm" style="background:transparent;color:var(--text3);padding:4px;border-radius:6px" onclick="confirmDelete('budget',${b.id})">🗑️</button>
+          <div class="progress-bar">
+            <div class="progress-fill" style="width:${pct}%;background:${barColor}"></div>
           </div>
-        </div>
-        <div class="progress-bar">
-          <div class="progress-fill" style="width:${pct.toFixed(1)}%;background:${barColor}"></div>
-        </div>
-        <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px">
-          <span style="color:${barColor};font-weight:700">₹${spent.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')} spent</span>
-          <span style="color:${rem >= 0 ? 'var(--text2)' : 'var(--red)'};font-weight:600">${rem >= 0 ? `₹${rem.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')} left` : `₹${Math.abs(rem).toFixed(0)} over`}</span>
-        </div>
-      </div>`;
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text3);margin-top:4px">
+            <span>${pct.toFixed(0)}% used</span>
+            <span>${fmt(parseFloat(b.amount) - catSpent)} left</span>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button class="btn btn-sm btn-outline" onclick="deleteBudget(${b.id})">🗑️ Remove</button>
+          </div>
+        </div>`;
     });
+  } else {
+    html += '<div class="empty-state"><div class="empty-icon">🎯</div>No budgets set for this month.<br>Tap + Add to set category budgets.</div>';
   }
-
-  // Unbudgeted categories with spend
-  const budgetedCats = budgets.map(b => b.category);
-  const unbudgeted   = Object.keys(spendBycat).filter(c => !budgetedCats.includes(c));
-  if (unbudgeted.length > 0) {
-    html += '<div class="section-title">📊 Unbudgeted Spending</div>';
-    unbudgeted.forEach(cat => {
-      html += `
-      <div class="list-item">
-        <div class="item-icon">${catEmoji(cat)}</div>
-        <div class="item-info"><strong>${esc(cat)}</strong></div>
-        <span class="item-amount mono" style="color:var(--text2)">₹${spendBycat[cat].toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',')}</span>
-      </div>`;
-    });
-  }
-
   page.innerHTML = html;
 }
 
-// ========== EXPORT ==========
+function deleteBudget(id) {
+  allData.budgets = allData.budgets.filter(b => b.id !== id);
+  saveData(); showToast('Budget removed', '🗑️'); renderBudget();
+}
+
+// ---- EXPORT ----
 function exportData() {
   const json = JSON.stringify(allData, null, 2);
   const blob = new Blob([json], { type: 'application/json' });
@@ -1444,15 +1212,42 @@ function exportData() {
   a.download = `finance-vault-${today()}.json`;
   a.click();
   URL.revokeObjectURL(url);
-  showToast('Data exported ✓', 'success');
+  showToast('Data exported!', '⬇️');
 }
 
-// ========== INIT ==========
-function init() {
-  loadData();
-  const savedFx = localStorage.getItem('finvault_fxrate');
-  if (savedFx) fxRate = parseFloat(savedFx);
-  switchTab('home');
+// ---- PWA INSTALL ----
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  // Re-render home to show install banner
+  if (currentTab === 'home') renderHome();
+});
+
+async function installPWA() {
+  if (!deferredInstallPrompt) {
+    showToast('Open in Chrome/Edge for install', 'ℹ️');
+    return;
+  }
+  deferredInstallPrompt.prompt();
+  const result = await deferredInstallPrompt.userChoice;
+  if (result.outcome === 'accepted') {
+    showToast('App installed! 🎉', '✅');
+    deferredInstallPrompt = null;
+  }
 }
 
-init();
+window.addEventListener('appinstalled', () => {
+  showToast('Finance Vault installed!', '🎉');
+  deferredInstallPrompt = null;
+});
+
+// ---- SERVICE WORKER REGISTRATION ----
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+  });
+}
+
+// ---- INIT ----
+loadData();
+switchTab('home');
