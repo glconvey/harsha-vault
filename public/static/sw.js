@@ -1,5 +1,5 @@
-// Finance Vault — Service Worker (Offline PWA Support)
-const CACHE = 'finvault-v1';
+// Harsha Vault — Service Worker (Offline PWA Support)
+const CACHE = 'harsha-vault-v2';
 const ASSETS = [
   '/',
   '/static/style.css',
@@ -25,22 +25,24 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  // Network-first for API calls, cache-first for assets
-  if (e.request.url.includes('/api/')) {
+  // Network-first for API calls and PHP endpoints
+  if (e.request.url.includes('/api.php') || e.request.url.includes('?action=')) {
     e.respondWith(
-      fetch(e.request).catch(() => caches.match(e.request))
+      fetch(e.request).catch(() => new Response(JSON.stringify({error:'offline'}),
+        {headers:{'Content-Type':'application/json'}}))
     );
-  } else {
-    e.respondWith(
-      caches.match(e.request).then(cached => {
-        if (cached) return cached;
-        return fetch(e.request).then(resp => {
-          if (!resp || resp.status !== 200 || resp.type === 'opaque') return resp;
-          const clone = resp.clone();
-          caches.open(CACHE).then(c => c.put(e.request, clone));
-          return resp;
-        }).catch(() => caches.match('/'));
-      })
-    );
+    return;
   }
+  // Cache-first for static assets
+  e.respondWith(
+    caches.match(e.request).then(cached => {
+      if (cached) return cached;
+      return fetch(e.request).then(resp => {
+        if (!resp || resp.status !== 200 || resp.type === 'opaque') return resp;
+        const clone = resp.clone();
+        caches.open(CACHE).then(c => c.put(e.request, clone));
+        return resp;
+      }).catch(() => caches.match('/'));
+    })
+  );
 });

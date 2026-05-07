@@ -1,7 +1,7 @@
 {
-  "name": "Finance Vault",
-  "short_name": "FinVault",
-  "description": "Personal Finance Tracker - Track accounts, loans, investments & more",
+  "name": "Harsha Vault",
+  "short_name": "HarshaVault",
+  "description": "Harsha Vault - Personal Finance Tracker. Track accounts, loans, investments & more",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#080810",

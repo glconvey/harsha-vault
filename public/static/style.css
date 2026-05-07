@@ -665,3 +665,37 @@ nav.bottom-nav {
 
 /* ---- PWA INSTALL PROMPT ---- */
 #pwaInstallBtn { display: none; }
+
+/* ---- SYNC BADGE ---- */
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 16px;
+  border: 1px solid var(--border2);
+  background: var(--card2);
+  transition: .2s;
+  flex-shrink: 0;
+}
+.sync-badge:hover { border-color: var(--gold); }
+.sync-idle    { border-color: var(--border2); }
+.sync-syncing { border-color: var(--blue);   background: var(--blue-dim); animation: spin 1.2s linear infinite; }
+.sync-synced  { border-color: var(--green);  background: var(--green-dim); }
+.sync-error   { border-color: var(--red);    background: var(--red-dim); }
+.sync-offline { border-color: var(--text3);  opacity: .6; }
+.sync-nokey   { border-color: var(--orange); background: var(--orange-dim); }
+
+@keyframes spin { 0%{transform:rotate(0deg)} 100%{transform:rotate(360deg)} }
+
+/* ---- SYNC INFO BOX ---- */
+.sync-info-box {
+  background: var(--card2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+  margin-bottom: 4px;
+}

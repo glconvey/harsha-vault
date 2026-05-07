@@ -11,13 +11,13 @@ app.get('/', (c) => {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=no, viewport-fit=cover">
-  <title>Finance Vault</title>
-  <meta name="description" content="Personal Finance Tracker — Track accounts, loans, investments & more">
+  <title>Harsha Vault</title>
+  <meta name="description" content="Harsha Vault — Personal Finance Tracker. Track accounts, loans, investments & more">
   <meta name="theme-color" content="#d4a843">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Finance Vault">
+  <meta name="apple-mobile-web-app-title" content="Harsha Vault">
 
   <!-- PWA Manifest -->
   <link rel="manifest" href="/static/manifest.json">
@@ -43,11 +43,14 @@ app.get('/', (c) => {
     <div class="logo-area">
       <div class="logo-icon">₹</div>
       <div>
-        <span class="logo-text">Finance Vault</span>
+        <span class="logo-text">Harsha Vault</span>
         <span class="logo-sub">PERSONAL TRACKER</span>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:8px">
+      <div id="syncStatusBadge" class="sync-badge sync-idle" onclick="openModal('sync-settings')" title="Cross-device sync settings">
+        <span id="syncIcon">☁️</span>
+      </div>
       <div class="currency-pill" onclick="toggleCurrency()" title="Toggle currency display">
         <span id="pillINR" class="active">₹ INR</span>
         <span id="pillNZD">NZ$</span>
